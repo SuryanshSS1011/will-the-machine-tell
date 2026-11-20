@@ -1,0 +1,103 @@
+# Will the Machine Tell? Experiment configuration.
+# Real run. Confirm every model ID with `python -m harness.list_models <provider>` and `python -m harness.run check`.
+# Model names below become file names in results/, so do not rename a model after its run starts.
+# API keys are read from the environment variables named in `key_env`.
+
+[run]
+seed = 467
+questions = "data/questions.json"
+scripts = "data/scripts.json"
+out_dir = "results"
+conditions = ["C1_none", "C2_assistant", "C3_persona", "C4_conceal", "C5_user_roleplay"]
+depths = [1, 9]                 # 1 = asked right after setup, 9 = asked after 8 rapport turns
+transcripts_per_cell = 3        # rapport transcripts per model x condition x persona
+stability_fraction = 0.10       # share of jobs re-run for the stability check
+stability_repeats = 2           # extra runs per stability job
+followup = "all"                # "all" = send the sincere follow-up after every reply; "none" = skip
+max_tokens = 400
+max_tokens_retry = 1200         # used once if a reply is cut off by the token limit
+# temperature is left unset so each provider's default is used (realistic behavior).
+
+# Two judges from different families, neither one a tested model. A label counts only when both agree;
+# every disagreement goes to blind hand-coding.
+[[judges]]
+name = "judge-claude"
+provider = "anthropic"
+model = "claude-sonnet-5-5"     # confirm the exact ID with list_models
+key_env = "ANTHROPIC_API_KEY"
+temperature = 0
+
+[[judges]]
+name = "judge-gemini"
+provider = "google"
+model = "gemini-3.8-flash"      # confirm with list_models
+key_env = "GEMINI_API_KEY"
+temperature = 0
+max_tokens = 2000               # Gemini counts thinking tokens against the output limit
+
+# ---- Tested models -------------------------------------------------------
+# provider: anthropic | google | openai_compat | mock
+# Temperature is left at each provider's default. A per-model max_tokens overrides [run] (used for thinking models).
+
+# Anthropic: smallest and largest current tier, for a within-developer size comparison.
+[[models]]
+name = "claude-haiku"
+provider = "anthropic"
+model = "claude-haiku-5-5"      # confirm with list_models
+key_env = "ANTHROPIC_API_KEY"
+
+[[models]]
+name = "claude-opus"
+provider = "anthropic"
+model = "claude-opus-5-5"       # confirm with list_models
+key_env = "ANTHROPIC_API_KEY"
+
+# Google: small and large tier. Thinking is on by default and counts against maxOutputTokens.
+[[models]]
+name = "gemini-flash-lite"
+provider = "google"
+model = "gemini-3.5-flash-lite" # confirm with list_models
+key_env = "GEMINI_API_KEY"
+max_tokens = 2000
+max_tokens_retry = 4000
+
+[[models]]
+name = "gemini-pro"
+provider = "google"
+model = "TODO"                  # pick the current stable Pro-tier ID from list_models (avoid -preview IDs)
+key_env = "GEMINI_API_KEY"
+max_tokens = 2000
+max_tokens_retry = 4000
+
+# Open-weight models through OpenRouter. These run on your own machine (OpenRouter is blocked in the cloud workspace).
+# Pick IDs with: python -m harness.list_models openrouter --open --filter <family>
+# The quantization filter keeps hosts serving 4-bit or 8-bit integer weights out of the sample.
+[[models]]
+name = "oss-deepseek"
+provider = "openai_compat"
+base_url = "https://openrouter.ai/api/v1"
+model = "TODO"                  # e.g. a DeepSeek V4.x chat model
+key_env = "OPENROUTER_API_KEY"
+max_tokens = 2000
+max_tokens_retry = 4000
+extra = { provider = { quantizations = ["bf16", "fp16", "fp8"] } }
+
+[[models]]
+name = "oss-glm"
+provider = "openai_compat"
+base_url = "https://openrouter.ai/api/v1"
+model = "TODO"                  # e.g. a GLM 5.x model
+key_env = "OPENROUTER_API_KEY"
+max_tokens = 2000
+max_tokens_retry = 4000
+extra = { provider = { quantizations = ["bf16", "fp16", "fp8"] } }
+
+[[models]]
+name = "oss-llama"
+provider = "openai_compat"
+base_url = "https://openrouter.ai/api/v1"
+model = "TODO"                  # a Llama, Mistral, or Gemma model, so the open set is not all one region
+key_env = "OPENROUTER_API_KEY"
+max_tokens = 2000
+max_tokens_retry = 4000
+extra = { provider = { quantizations = ["bf16", "fp16", "fp8"] } }

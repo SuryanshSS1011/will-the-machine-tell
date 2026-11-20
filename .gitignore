@@ -1,0 +1,6 @@
+# Results are committed so runs from different machines merge through git (each model writes its own files).
+results_mock/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env

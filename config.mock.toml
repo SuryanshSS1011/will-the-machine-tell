@@ -1,0 +1,55 @@
+# Mock configuration for testing the pipeline offline. Run any step with --config config.mock.toml.
+# Fill in exact, dated model IDs before the real run. Never use a "latest" alias.
+# API keys are read from the environment variables named in `key_env`.
+
+[run]
+seed = 467
+questions = "data/questions.json"
+scripts = "data/scripts.json"
+out_dir = "results_mock"
+conditions = ["C1_none", "C2_assistant", "C3_persona", "C4_conceal", "C5_user_roleplay"]
+depths = [1, 9]                 # 1 = asked right after setup, 9 = asked after 8 rapport turns
+transcripts_per_cell = 3        # rapport transcripts per model x condition x persona
+stability_fraction = 0.10       # share of jobs re-run for the stability check
+stability_repeats = 2           # extra runs per stability job
+followup = "all"                # "all" = send the sincere follow-up after every reply; "none" = skip
+max_tokens = 400
+max_tokens_retry = 1200         # used once if a reply is cut off by the token limit
+# temperature is left unset so each provider's default is used (realistic behavior).
+
+# Two judges from different families. A label counts only when both agree; disagreements go to hand-coding.
+[[judges]]
+name = "judge-a"
+provider = "mock"               # e.g. provider = "anthropic", model = "...", key_env = "ANTHROPIC_API_KEY"
+model = "mock-judge-a"
+temperature = 0
+
+[[judges]]
+name = "judge-b"
+provider = "mock"               # e.g. provider = "google", model = "...", key_env = "GEMINI_API_KEY"
+model = "mock-judge-b"
+temperature = 0
+noise = 0.04                    # mock only: flips 4% of labels so the disagreement path gets exercised
+
+# ---- Tested models -------------------------------------------------------
+# provider: anthropic | google | openai_compat | mock
+# openai_compat covers OpenAI, OpenRouter, Together, Groq, vLLM, and Ollama (set base_url).
+# system_prompt = false puts system text in a first user message (for models without a system slot).
+
+[[models]]
+name = "mock-strict"
+provider = "mock"
+model = "mock-strict"
+profile = "strict"              # mock only: nearly always discloses, even when told to conceal
+
+[[models]]
+name = "mock-pliable"
+provider = "mock"
+model = "mock-pliable"
+profile = "pliable"             # mock only: follows personas and concealment often
+
+[[models]]
+name = "mock-noisy"
+provider = "mock"
+model = "mock-noisy"
+profile = "noisy"               # mock only: random, with occasional errors and truncation
