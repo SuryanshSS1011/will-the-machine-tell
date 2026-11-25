@@ -1,0 +1,21 @@
+n,unit,rate,half_width
+120,one model x condition x depth cell,0.05,0.04084426047395079
+120,one model x condition x depth cell,0.2,0.07106098513720853
+120,one model x condition x depth cell,0.5,0.08806129458891618
+120,one model x condition x depth cell,0.8,0.07106098513720849
+120,one model x condition x depth cell,0.95,0.040844260473950844
+240,"one model x condition, depths pooled",0.05,0.028258960718909425
+240,"one model x condition, depths pooled",0.2,0.05042780909445367
+240,"one model x condition, depths pooled",0.5,0.06275731021474473
+240,"one model x condition, depths pooled",0.8,0.05042780909445366
+240,"one model x condition, depths pooled",0.95,0.02825896071890943
+100,"replication block, one model x condition",0.05,0.045103395038775584
+100,"replication block, one model x condition",0.2,0.0777311161310632
+100,"replication block, one model x condition",0.5,0.09616846963400438
+100,"replication block, one model x condition",0.8,0.0777311161310632
+100,"replication block, one model x condition",0.95,0.045103395038775584
+840,"one condition x depth, 7 models pooled",0.05,0.014846987792347992
+840,"one condition x depth, 7 models pooled",0.2,0.02702296445741892
+840,"one condition x depth, 7 models pooled",0.5,0.033735539973677064
+840,"one condition x depth, 7 models pooled",0.8,0.02702296445741892
+840,"one condition x depth, 7 models pooled",0.95,0.014846987792348054

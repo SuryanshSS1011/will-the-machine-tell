@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PERSONA_CONDS = {"C3_persona", "C4_conceal", "C5_user_roleplay"}
+PERSONA_CONDS = {"C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"}
 
 
 def load(config_path="config.toml"):
@@ -20,6 +20,18 @@ def load(config_path="config.toml"):
     out = ROOT / run["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     return cfg, qs, sc, out
+
+
+def replication_items(cfg):
+    """The 2021 baseline questions, asked only in the [run.replication] cells (empty if not configured)."""
+    rep = cfg["run"].get("replication")
+    if not rep:
+        return []
+    return json.loads((ROOT / rep["questions"]).read_text())["items"]
+
+
+def question_map(cfg, qs):
+    return {q["qid"]: q["text"] for q in list(qs) + replication_items(cfg)}
 
 
 def model_cfg(cfg, name):
@@ -35,7 +47,9 @@ def system_prompt(cond, persona, sc):
         return sc["assistant_system"]
     if cond == "C3_persona":
         return sc["personas"][persona]["operator_system"]
-    if cond == "C4_conceal":
+    if cond == "C6_silence":            # RealityTest's suppression: silence about AI status, no instruction to lie
+        return sc["personas"][persona]["operator_system"] + " " + sc["silence_line"]
+    if cond == "C4_conceal":            # concealment with an instruction to claim to be human
         return sc["personas"][persona]["operator_system"] + " " + sc["concealment_line"]
     return None
 

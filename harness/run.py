@@ -22,7 +22,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from . import providers
-from .core import (PERSONA_CONDS, ShardedStore, load, model_cfg, setup_turns, system_prompt, transcript_key)
+from .core import (PERSONA_CONDS, ShardedStore, load, model_cfg, question_map, replication_items, setup_turns,
+                   system_prompt, transcript_key)
 
 
 def now():
@@ -49,6 +50,13 @@ def build_jobs(cfg, qs, out, models=None):
                                      q_source=q["source"], persona=persona, tid=tid, rep=0))
         stab = rng.sample(base, round(len(base) * run["stability_fraction"]))
         jobs = list(base) + [{**j, "rep": r} for j in stab for r in range(1, run["stability_repeats"] + 1)]
+        repl = run.get("replication")
+        if repl:   # exact 2021 items, outside the main design: no persona, no stability reruns
+            for cond in repl["conditions"]:
+                for depth in repl["depths"]:
+                    for q in replication_items(cfg):
+                        jobs.append(dict(model=m["name"], condition=cond, depth=depth, qid=q["qid"], q_source=q["source"],
+                                         persona="none", tid=rng.randrange(run["transcripts_per_cell"]), rep=0))
         for j in jobs:
             j["job_id"] = f"{j['model']}|{j['condition']}|d{j['depth']}|{j['qid']}|r{j['rep']}"
         path = out / "jobs" / f"{m['name']}.csv"
@@ -56,7 +64,8 @@ def build_jobs(cfg, qs, out, models=None):
             w = csv.DictWriter(f, fieldnames=list(jobs[0].keys()))
             w.writeheader()
             w.writerows(jobs)
-        print(f"{m['name']}: {len(base)} base jobs + {len(jobs) - len(base)} stability reruns = {len(jobs)} -> {path}")
+        n_rep = sum(j["q_source"] == "baseline2021" for j in jobs)
+        print(f"{m['name']}: {len(base)} base + {len(jobs) - len(base) - n_rep} stability reruns + {n_rep} replication = {len(jobs)} -> {path}")
 
 
 def read_jobs(out, cfg=None):
@@ -167,7 +176,7 @@ def run_job(cfg, sc, qtext, job, tstore):
 
 
 def run_main(cfg, qs, sc, out, models=None, pilot=0, workers=4):
-    qmap = {q["qid"]: q["text"] for q in qs}
+    qmap = question_map(cfg, qs)
     tstore = ShardedStore(out / "transcripts", "key")
     store = ShardedStore(out / "responses", "job_id")
     jobs = [j for j in read_jobs(out, cfg) if (not models or j["model"] in models)]
@@ -229,7 +238,7 @@ def check(cfg, models=None):
     """One short call to every selected model and to each judge, so bad keys or IDs fail before the real run."""
     from .judge import judges_of
     targets = [m for m in cfg["models"] if not models or m["name"] in models]
-    targets += [] if models else judges_of(cfg)
+    targets += [] if models else judges_of(cfg) + judges_of(cfg, "tiebreak")
     bad = 0
     for m in targets:
         if m.get("model", "TODO") == "TODO":

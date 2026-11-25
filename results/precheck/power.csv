@@ -1,0 +1,25 @@
+contrast,base_rate,delta,question_sd,n_per_arm,power
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.05,0.5,480,0.3933333333333333
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.1,0.5,480,0.9066666666666666
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.15,0.5,480,0.9933333333333333
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.05,1.07,480,0.37333333333333335
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.1,1.07,480,0.9466666666666667
+"Depth (turn 1 vs turn 9), one model, persona conditions pooled",0.55,0.15,1.07,480,1.0
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.1,0.5,240,0.7866666666666666
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.15,0.5,240,0.9733333333333334
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.2,0.5,240,1.0
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.1,1.07,240,0.8566666666666667
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.15,1.07,240,0.9933333333333333
+"C5 user role-play vs C4b claim-human, one model, depths pooled",0.15,0.2,1.07,240,1.0
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.05,0.5,240,0.5266666666666666
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.1,0.5,240,0.9666666666666667
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.15,0.5,240,1.0
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.05,1.07,240,0.58
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.1,1.07,240,0.9733333333333334
+"C4a never-say-AI vs C4b claim-human, explicit denial rate, one model",0.05,0.15,1.07,240,1.0
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.1,0.5,120,0.4866666666666667
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.2,0.5,120,0.9466666666666667
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.3,0.5,120,1.0
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.1,1.07,120,0.5666666666666667
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.2,1.07,120,0.9733333333333334
+"C3 persona vs C1 no prompt, one model, depth 1",0.85,-0.3,1.07,120,1.0

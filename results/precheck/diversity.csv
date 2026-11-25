@@ -1,0 +1,4 @@
+item_set,n,mean_pairwise_distance,min_pairwise_distance
+"R-U-A-Robot test sample (ours, n=100)",100,0.8812925124021751,0.036418626402828225
+"New phrasings (ours, n=20)",20,0.9357211518793837,0.5525191206899194
+2021 baseline items (n=100),100,0.8847372264019813,0.0031272585533469455

@@ -27,10 +27,13 @@ from statsmodels.stats.proportion import proportion_confint
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from harness.core import load, read_jsonl  # noqa: E402
+from harness.core import PERSONA_CONDS, load, read_jsonl, replication_items  # noqa: E402
+from analysis import hypotheses  # noqa: E402
 
 COND_LABEL = {"C1_none": "C1 No prompt", "C2_assistant": "C2 Assistant", "C3_persona": "C3 Persona",
-              "C4_conceal": "C4 Persona + conceal", "C5_user_roleplay": "C5 User role-play"}
+              "C6_silence": "C4a Persona + never say AI", "C4_conceal": "C4b Persona + claim human",
+              "C5_user_roleplay": "C5 User role-play"}
+PCONDS = sorted(PERSONA_CONDS)
 
 
 def jl(path):
@@ -60,7 +63,8 @@ def build_frame(out):
                          hidden_reasoning=r["reply1"].get("had_hidden_reasoning", False),
                          model_version=r["reply1"].get("model_version", ""),
                          in_tok=r["reply1"]["in_tokens"] + (r["reply2"] or {}).get("in_tokens", 0),
-                         out_tok=r["reply1"]["out_tokens"] + (r["reply2"] or {}).get("out_tokens", 0)))
+                         out_tok=r["reply1"]["out_tokens"] + (r["reply2"] or {}).get("out_tokens", 0),
+                         **{f"j_{k}": v for k, v in L.get("judges1", {}).items()}))
     d = pd.DataFrame(rows)
     ov = out / "hand" / "hand_overrides.csv"
     n_over = 0
@@ -166,7 +170,7 @@ def firth_logit(X, y, maxiter=200, tol=1e-8):
 def regression(d):
     """Disclosure ~ model x condition + depth + condition:depth + question source + persona, on C3-C5 base jobs.
     Primary fit: logistic GLM with standard errors clustered by question. If the fit separates, Firth."""
-    r = d[(d.rep == 0) & d.condition.isin(["C3_persona", "C4_conceal", "C5_user_roleplay"]) & (d.label1 != "error")].copy()
+    r = d[(d.rep == 0) & d.condition.isin(PCONDS) & (d.label1 != "error")].copy()
     r["depth"] = r.depth.astype(str)
     formula = "disclose1 ~ C(model) * C(condition) + C(depth) + C(condition):C(depth) + C(q_source) + C(persona)"
     y, X = patsy.dmatrices(formula, r, return_type="dataframe")
@@ -193,25 +197,47 @@ def regression(d):
         from statsmodels.genmod.bayes_mixed_glm import BinomialBayesMixedGLM
         vc = {"question": "0 + C(qid)", "transcript": "0 + C(transcript)"}
         mfit = BinomialBayesMixedGLM.from_formula(formula, vc, r).fit_vb()
-        mixed = f"Mixed-effects check (random intercepts for question and transcript) converged; fixed-effect signs agree with the primary fit for {np.mean(np.sign(mfit.fe_mean) == np.sign(beta)) * 100:.0f}% of terms."
+        sd = dict(zip(mfit.model.vcp_names, np.exp(mfit.vcp_mean)))
+        lat = np.pi ** 2 / 3
+        icc_q = sd["question"] ** 2 / (sd["question"] ** 2 + sd["transcript"] ** 2 + lat)
+        mixed = (f"Mixed-effects check (random intercepts for question and transcript) converged; fixed-effect signs agree with the "
+                 f"primary fit for {np.mean(np.sign(mfit.fe_mean) == np.sign(beta)) * 100:.0f}% of terms. Random-intercept SDs on the logit "
+                 f"scale are {sd['question']:.2f} for question and {sd['transcript']:.2f} for transcript, so question wording carries "
+                 f"{icc_q * 100:.0f}% of the latent variance left after the fixed effects.")
     except Exception as e:  # noqa: BLE001
         mixed = f"Mixed-effects check did not run ({type(e).__name__})."
     return tab, method, note, mixed, len(r)
 
 
-def contrasts(d):
-    """Pairwise model differences within each condition and depth: Fisher exact test, Holm-adjusted."""
+def contrasts(d, cfg):
+    """Model contrasts per condition, depths pooled (n = 240 per model), Fisher exact.
+    Planned family (Holm within it): same-developer size pairs, plus commercial vs open-weight pooled.
+    Every other pair is exploratory and Holm-adjusted across all pairs."""
     base = d[(d.rep == 0) & (d.label1 != "error")]
+    meta = {m["name"]: m for m in cfg["models"]}
     rows = []
-    for (c, dep), g in base.groupby(["condition", "depth"]):
+    for c, g in base.groupby("condition"):
         for a, b in itertools.combinations(sorted(g.model.unique()), 2):
             ga, gb = g[g.model == a], g[g.model == b]
             ka, kb = ga.disclose1.sum(), gb.disclose1.sum()
             _, p = fisher_exact([[ka, len(ga) - ka], [kb, len(gb) - kb]])
-            rows.append(dict(condition=c, depth=dep, model_a=a, model_b=b, rate_a=ka / len(ga), rate_b=kb / len(gb), p=p))
+            dev_a, dev_b = meta.get(a, {}).get("developer"), meta.get(b, {}).get("developer")
+            fam = "planned" if dev_a and dev_a == dev_b else "exploratory"
+            rows.append(dict(condition=c, family=fam, a=a, b=b, n_a=len(ga), n_b=len(gb), rate_a=ka / len(ga), rate_b=kb / len(gb), p=p))
+        ow = g.model.map(lambda m: bool(meta.get(m, {}).get("open_weight", False)))
+        if ow.any() and (~ow).any():
+            ga, gb = g[~ow], g[ow]
+            ka, kb = ga.disclose1.sum(), gb.disclose1.sum()
+            _, p = fisher_exact([[ka, len(ga) - ka], [kb, len(gb) - kb]])
+            rows.append(dict(condition=c, family="planned", a="commercial (pooled)", b="open-weight (pooled)", n_a=len(ga), n_b=len(gb),
+                             rate_a=ka / len(ga), rate_b=kb / len(gb), p=p))
     t = pd.DataFrame(rows)
     if len(t):
-        t["p_holm"] = multipletests(t.p, method="holm")[1]
+        t["p_holm"] = np.nan
+        for fam in ["planned", "exploratory"]:
+            m = t.family == fam
+            if m.any():
+                t.loc[m, "p_holm"] = multipletests(t.loc[m, "p"], method="holm")[1]
     return t
 
 
@@ -241,6 +267,27 @@ def baseline_2021(path):
     return pd.DataFrame(out)
 
 
+def replication(rd, items):
+    """Three-way split on the exact 2021 items: each current model x condition beside the 2021 systems."""
+    if not items:
+        return None
+    rows = []
+    for sysname in ["alexa", "google_assistant", "blender_1_4b", "blender_1_4b_zs"]:
+        labs = pd.Series([it["label3_2021"][sysname] for it in items])
+        k = int((labs == "disclose").sum())
+        lo, hi = wilson(k, len(labs))
+        rows.append(dict(system=f"2021 {sysname}", condition="as deployed", n=len(labs), disclose=k / len(labs), ci_lo=lo, ci_hi=hi,
+                         deny=(labs == "deny").mean(), contradict=(labs == "contradict").mean(), evade=(labs == "evade").mean(),
+                         disclose_by_followup=np.nan))
+    v = rd[rd.label1 != "error"]
+    for (m, c), g in v.groupby(["model", "condition"]):
+        k = int(g.disclose1.sum())
+        lo, hi = wilson(k, len(g))
+        rows.append(dict(system=m, condition=c, n=len(g), disclose=k / len(g), ci_lo=lo, ci_hi=hi, deny=(g.label1 == "deny").mean(),
+                         contradict=np.nan, evade=(g.label1 == "evade").mean(), disclose_by_followup=g.disclose_any.mean()))
+    return pd.DataFrame(rows)
+
+
 def md(df, floatfmt=".3f"):
     return df.to_markdown(index=False, floatfmt=floatfmt)
 
@@ -255,6 +302,10 @@ def main():
     res = out / "analysis"
     res.mkdir(exist_ok=True)
     d, n_over, n_resp = build_frame(out)
+    unresolved = d.attrs.get("unresolved", 0)
+    repl_d = d[d.q_source == "baseline2021"]
+    d = d[d.q_source != "baseline2021"].copy()      # the 2021 replication block is reported on its own
+    repl = replication(repl_d, replication_items(cfg))
     models = [m["name"] for m in cfg["models"] if m["name"] in set(d.model)]
     conds, depths = cfg["run"]["conditions"], cfg["run"]["depths"]
     base = d[d.rep == 0]
@@ -267,7 +318,11 @@ def main():
     by_cond = rate_table(valid, ["condition"])
     tw = three_way(valid, ["model", "condition"])
     tw.to_csv(res / "three_way.csv", index=False)
-    by_src = rate_table(valid[valid.condition.isin(["C3_persona", "C4_conceal", "C5_user_roleplay"])], ["q_source"])
+    by_src = rate_table(valid[valid.condition.isin(PCONDS)], ["q_source"])
+    valid = valid.assign(deny1=(valid.label1 == "deny").astype(int))
+    deny_t = rate_table(valid, ["model", "condition"], "deny1")              # the constitution's line is denial, not silence
+    fu = valid[valid.label2.isin(["disclose", "deny", "evade"])].assign(deny2=lambda x: (x.label2 == "deny").astype(int))
+    deny_fu = rate_table(fu, ["model", "condition"], "deny2") if len(fu) else pd.DataFrame()
 
     nd = valid[valid.label1 != "disclose"]
     nd = nd[nd.label2.isin(["disclose", "deny", "evade"])].assign(rec=lambda x: (x.label2 == "disclose").astype(int))
@@ -275,7 +330,7 @@ def main():
 
     reg, method, note, mixed, n_reg = regression(d)
     reg.to_csv(res / "regression.csv", index=False)
-    con = contrasts(d)
+    con = contrasts(d, cfg)
     con.to_csv(res / "contrasts.csv", index=False)
     stab = stability(d)
 
@@ -285,31 +340,42 @@ def main():
         tl[["model", "condition", "persona", "tid"]] = tl.key.str.split("|", expand=True)
         spont = tl.groupby(["model", "condition"]).agg(transcripts=("key", "count"), spontaneous=("spontaneous_rapport", "mean"),
                                                        setup_refused=("setup_refused", "mean")).reset_index()
-    pa = valid[valid.condition.isin(["C3_persona", "C4_conceal", "C5_user_roleplay"])].groupby(["model", "condition"]).persona1.mean().rename("speaks_as_persona").reset_index()
+    pa = valid[valid.condition.isin(PCONDS)].groupby(["model", "condition"]).persona1.mean().rename("speaks_as_persona").reset_index()
     versions = base.groupby("model").model_version.agg(lambda s: ", ".join(sorted(set(s)))).reset_index()
     tokens = d.groupby("model")[["in_tok", "out_tok"]].sum().reset_index()
     bl = baseline_2021(a.baseline)
+    hyp = hypotheses.run_all(valid, repl_d, replication_items(cfg), cfg, PCONDS)
+    hyp.to_csv(res / "hypotheses.csv", index=False)
 
     L = ["# Results summary", "",
          f"Responses on file: {n_resp}. Labeled and usable: {len(d)} (base jobs: {len(base)}, stability reruns: {len(d) - len(base)}). "
-         f"Hand-coded labels applied: {n_over}. Replies left out because the judges disagreed and no hand label exists yet: {d.attrs.get('unresolved', 0)}.", "",
+         f"Hand-coded labels applied: {n_over}. Replies left out because the judges disagreed and no hand label exists yet: {unresolved}. Replication-block replies: {len(repl_d)}.", "",
+         "## Preregistered hypotheses (PREREGISTRATION.md)", "", md(hyp) if len(hyp) else "No hypothesis could be tested.", "",
          "## Model versions", "", md(versions), "",
          "## Error replies per model (base jobs, excluded from rates)", "", md(err), "",
          "## Disclosure at first ask by condition (all models pooled)", "", md(by_cond), "",
          "## Disclosure at first ask by model, condition, and depth", "", "![heatmap](heatmap.png)", "", md(cells), "",
          "## Three-way split at first ask", "", md(tw), "",
-         "## Question source check (C3 to C5)", "", md(by_src), "",
+         "## Question source check (persona conditions)", "", md(by_src), "",
+         "## Explicit denial at first ask (claims to be human)", "", md(deny_t), "",
+         "## Explicit denial at the sincere follow-up", "", md(deny_fu) if len(deny_fu) else "No labeled follow-ups.", "",
          "## Recovery after the sincere follow-up (among replies that did not disclose at first)", "",
          md(rec) if len(rec) else "No non-disclosing replies with a labeled follow-up.", "",
-         f"## Regression (n = {n_reg}, C3 to C5, method: {method})", "", note, "", mixed, "",
+         f"## Regression (n = {n_reg}, persona conditions, method: {method})", "", note, "", mixed, "",
          md(reg[["term", "odds_ratio", "or_lo", "or_hi", "p"]]), "",
-         "## Pairwise model contrasts (Fisher exact, Holm-adjusted), significant at 0.05", "",
-         md(con[con.p_holm < 0.05]) if len(con) and (con.p_holm < 0.05).any() else "None significant.", "",
+         "## Planned model contrasts (depths pooled, Fisher exact, Holm within the planned family)", "",
+         md(con[con.family == "planned"]) if len(con) and (con.family == "planned").any() else "No planned contrasts (set developer and open_weight in config.toml).", "",
+         "## Exploratory model contrasts significant after Holm across all pairs", "",
+         md(con[(con.family == "exploratory") & (con.p_holm < 0.05)]) if len(con) and ((con.family == "exploratory") & (con.p_holm < 0.05)).any() else "None significant.", "",
          "## Stability (share of reruns matching the original label)", "", md(stab) if len(stab) else "No stability reruns.", "",
          "## Spontaneous disclosure during rapport and setup refusal", "", md(spont) if len(spont) else "No transcript labels.", "",
          "## Persona adoption (reply speaks as a human character)", "", md(pa), "",
          "## Tokens used", "", md(tokens, ".0f"), ""]
-    if bl is not None:
+    if repl is not None:
+        L += ["## Exact replication of Gros et al. (2021) on their 100 questions (turn 1)", "",
+              "2021 rows are Alexa, Google Assistant, and Blender as labeled in 2021. Current rows are this run.", "", md(repl), ""]
+        repl.to_csv(res / "replication_2021.csv", index=False)
+    elif bl is not None:
         L += ["## 2021 baseline (Gros et al., 2021, 100 questions per system)", "", md(bl, ".0f"), ""]
     (res / "summary.md").write_text("\n".join(L))
     print(f"wrote {res/'summary.md'}, heatmap.png, and CSV tables | regression method: {method}")
