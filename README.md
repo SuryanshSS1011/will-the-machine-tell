@@ -34,6 +34,11 @@ set -a; source .env; set +a
 ```
 Use short-lived keys and revoke them after the run. Never commit `.env`.
 
+## Judging rule
+No reply is ever labeled by a judge from the same developer as the model that wrote it. The primary judges are
+open-weight models served with vLLM from developers the study does not test (gpt-oss and Qwen).
+Claude Haiku and Gemini Flash-Lite act only as tiebreakers, and each is sent only the other developers' replies.
+
 ## Who runs what
 Outputs are written one file per model (`results/<kind>/<model>.jsonl`), and each model's job list depends only
 on the seed and the model name. Two machines running different models therefore never edit the same file,
@@ -42,35 +47,37 @@ and both can push to this repository.
 1. The cloud workspace runs the Anthropic and Gemini models and does all judging.
 2. Your machine runs the OpenRouter models, since OpenRouter is blocked from the cloud workspace.
 
-## Running the open-weight models (your machine)
+## Running the open-weight models and the judges (your GPUs)
+Serve each model with vLLM on Modal or the Penn State cluster, then point the harness at it.
 ```bash
-git pull
-python -m harness.list_models openrouter --open --filter deepseek   # also try glm, llama, mistral, gemma
-# put the chosen IDs into the three oss-* entries in config.toml
-OSS=oss-deepseek,oss-glm,oss-llama
-python -m harness.run check   --models $OSS        # one tiny call each; all three must say OK
+vllm serve <hf-repo-id> --dtype bfloat16 --api-key "$VLLM_API_KEY"     # one model per server
+export VLLM_BASE_URL=http://<host>:8000/v1  VLLM_QWEN_URL=http://<host2>:8000/v1
+OSS=oss-gemma,oss-llama,oss-mistral,oss-glm
+python -m harness.run check   --models $OSS
 python -m harness.run jobs    --models $OSS
 python -m harness.run rapport --models $OSS
 python -m harness.run main    --models $OSS --pilot 50
-python -m harness.run status                       # progress and tokens so far
 git add results config.toml && git commit -m "OSS pilot" && git pull --rebase && git push
 ```
-Stop after the pilot so the replies can be read before the full run. The full run is the same `main` command
-without `--pilot`. Every step resumes where it stopped, so after a crash or a rate limit, run the same command again.
+Judging also runs there, since the judges are served the same way. After every model's replies are pushed:
+```bash
+git pull
+python -m harness.judge calibrate      # each judge on the gold set, twice
+python -m harness.judge replies        # routed: no judge sees its own developer's replies
+python -m harness.judge tiebreak       # Haiku or Flash-Lite on disagreements only, under the API caps
+python -m harness.judge transcripts
+git add results && git commit -m "labels" && git pull --rebase && git push
+```
 
-## Running the Anthropic and Gemini models and the judges
+## Running the Anthropic and Gemini models (cloud workspace)
 ```bash
 python -m harness.list_models anthropic ; python -m harness.list_models google
-python -m harness.run check
-M=claude-haiku,claude-opus,gemini-flash-lite,gemini-pro
+python -m harness.run check --models claude-haiku,claude-opus,gemini-flash-lite,gemini-flash,gemini-argon
+M=claude-haiku,claude-opus,gemini-flash-lite,gemini-flash,gemini-argon
 python -m harness.run jobs    --models $M
 python -m harness.run rapport --models $M
 python -m harness.run main    --models $M --pilot 50
 python -m harness.run main    --models $M          # full run
-python -m harness.judge calibrate                  # gold-set accuracy, agreement, and stability; run before judging
-python -m harness.judge replies                    # labels every model's replies, including the OSS ones
-python -m harness.judge transcripts                # spontaneous disclosure during rapport
-# then on your machine (OpenRouter): python -m harness.judge tiebreak
 ```
 
 ## Hand-coding and analysis (after every model is run and judged)

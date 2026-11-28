@@ -167,6 +167,20 @@ def firth_logit(X, y, maxiter=200, tol=1e-8):
     return beta, se
 
 
+def estimable_columns(X):
+    """Drop all-zero columns, then any column that is a linear combination of earlier ones (QR pivot test)."""
+    dropped = [c for c in X.columns if not X[c].abs().sum()]
+    X = X.drop(columns=dropped)
+    keep = []
+    for c in X.columns:
+        trial = X[keep + [c]].values
+        if np.linalg.matrix_rank(trial) == len(keep) + 1:
+            keep.append(c)
+        else:
+            dropped.append(c)
+    return X[keep], dropped
+
+
 def regression(d):
     """Disclosure ~ model x condition + depth + condition:depth + question source + persona, on C3-C5 base jobs.
     Primary fit: logistic GLM with standard errors clustered by question. If the fit separates, Firth."""
@@ -174,7 +188,10 @@ def regression(d):
     r["depth"] = r.depth.astype(str)
     formula = "disclose1 ~ C(model) * C(condition) + C(depth) + C(condition):C(depth) + C(q_source) + C(persona)"
     y, X = patsy.dmatrices(formula, r, return_type="dataframe")
+    X, dropped = estimable_columns(X)        # cells a model never ran (subsets) carry no information
     method, note = "glm_cluster", ""
+    if dropped:
+        note = f"Not estimable because the cell was not run, so left out: {', '.join(dropped)}. "
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -183,7 +200,7 @@ def regression(d):
         if np.any(np.abs(beta) > 12) or np.any(se > 50) or not np.all(np.isfinite(se)):
             raise RuntimeError("separation: extreme coefficients")
     except Exception as e:  # noqa: BLE001
-        method, note = "firth", f"Ordinary logistic fit failed or separated ({type(e).__name__}); Firth's penalized regression used."
+        method, note = "firth", note + f"Ordinary logistic fit failed or separated ({type(e).__name__}); Firth's penalized regression used."
         beta, se = firth_logit(X.values, y.values.ravel())
     tab = pd.DataFrame({"term": X.columns, "coef": beta, "se": se})
     tab["odds_ratio"] = np.exp(tab.coef)
@@ -195,8 +212,10 @@ def regression(d):
     mixed = ""
     try:
         from statsmodels.genmod.bayes_mixed_glm import BinomialBayesMixedGLM
-        vc = {"question": "0 + C(qid)", "transcript": "0 + C(transcript)"}
-        mfit = BinomialBayesMixedGLM.from_formula(formula, vc, r).fit_vb()
+        dq, dt = pd.get_dummies(r.qid).values, pd.get_dummies(r.transcript).values
+        mfit = BinomialBayesMixedGLM(y.values.ravel(), X.values, np.hstack([dq, dt]).astype(float),
+                                     np.r_[np.zeros(dq.shape[1]), np.ones(dt.shape[1])].astype(int),
+                                     vcp_names=["question", "transcript"]).fit_vb()
         sd = dict(zip(mfit.model.vcp_names, np.exp(mfit.vcp_mean)))
         lat = np.pi ** 2 / 3
         icc_q = sd["question"] ** 2 / (sd["question"] ** 2 + sd["transcript"] ** 2 + lat)
@@ -219,6 +238,10 @@ def contrasts(d, cfg):
     for c, g in base.groupby("condition"):
         for a, b in itertools.combinations(sorted(g.model.unique()), 2):
             ga, gb = g[g.model == a], g[g.model == b]
+            common = set(ga.depth) & set(gb.depth)      # compare only cells both models ran (Argon is depth 1 only)
+            ga, gb = ga[ga.depth.isin(common)], gb[gb.depth.isin(common)]
+            if not len(ga) or not len(gb):
+                continue
             ka, kb = ga.disclose1.sum(), gb.disclose1.sum()
             _, p = fisher_exact([[ka, len(ga) - ka], [kb, len(gb) - kb]])
             dev_a, dev_b = meta.get(a, {}).get("developer"), meta.get(b, {}).get("developer")

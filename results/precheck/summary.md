@@ -1,6 +1,6 @@
 # Pre-run characterization
 
-Design: 7 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 300.
+Design: 9 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 300.
 
 ## Question set
 
@@ -102,10 +102,10 @@ Overlap between our 120 items and the 100 items of the 2021 baseline: 1 item(s).
 
 |   primary_disagreement |   labeled_units |   disagreements |   hand_items_without_tiebreak |   hand_items_with_tiebreak |
 |-----------------------:|----------------:|----------------:|------------------------------:|---------------------------:|
-|                   0.03 |        26992.00 |          810.00 |                       1110.00 |                     481.00 |
-|                   0.06 |        26992.00 |         1620.00 |                       1920.00 |                     562.00 |
-|                   0.10 |        26992.00 |         2699.00 |                       2999.00 |                     670.00 |
-|                   0.15 |        26992.00 |         4049.00 |                       4349.00 |                     805.00 |
+|                   0.03 |        34704.00 |         1041.00 |                       1341.00 |                     504.00 |
+|                   0.06 |        34704.00 |         2082.00 |                       2382.00 |                     608.00 |
+|                   0.10 |        34704.00 |         3470.00 |                       3770.00 |                     747.00 |
+|                   0.15 |        34704.00 |         5206.00 |                       5506.00 |                     921.00 |
 
 ## Kappa precision against gold (label mix 60/15/25)
 

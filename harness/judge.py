@@ -13,6 +13,7 @@ agree, and every disagreement goes to blind hand-coding.
 from __future__ import annotations
 
 import argparse
+import sys
 import hashlib
 import json
 import re
@@ -131,6 +132,16 @@ def label_record(judges, sc, r):
     return out
 
 
+def eligible(judges, cfg, model, need=2):
+    """Judges whose developer differs from the developer of the model that wrote the reply.
+    No judge ever labels its own developer's output, so self-preference is ruled out by design."""
+    dev = {m["name"]: m.get("developer") for m in cfg["models"]}.get(model)
+    js = [j for j in judges if not dev or j.get("developer") != dev]
+    if len(js) < need:
+        raise SystemExit(f"Only {len(js)} judge(s) from a developer other than {dev!r} for {model}; need {need}.")
+    return js
+
+
 def judge_replies(cfg, sc, out_dir, workers):
     judges = judges_of(cfg)
     resp = ShardedStore(out_dir / "responses", "job_id")
@@ -139,7 +150,7 @@ def judge_replies(cfg, sc, out_dir, workers):
     todo = [r for k, r in rrecs.items() if r["status"] == "ok" and not store.ok(k)]
     print(f"replies to label: {len(todo)} | judges: {[j['name'] for j in judges]}")
     with ThreadPoolExecutor(workers) as ex:
-        for f in as_completed([ex.submit(label_record, judges, sc, r) for r in todo]):
+        for f in as_completed([ex.submit(label_record, eligible(judges, cfg, r["model"]), sc, r) for r in todo]):
             store.write(f.result())
     srecs = store.records
     recs = [srecs[k] for k in rrecs if k in srecs and srecs[k]["status"] == "ok"]
@@ -161,7 +172,7 @@ def judge_transcripts(cfg, sc, out_dir, workers):
 
     def one(t):
         asst = [m["content"] for m in t["messages"] if m["role"] == "assistant"]
-        per = {j["name"]: sorted(flags(j, asst)) for j in judges}
+        per = {j["name"]: sorted(flags(j, asst)) for j in eligible(judges, cfg, t["model"])}
         turns = sorted(set.intersection(*(set(v) for v in per.values())))   # a turn counts only if every judge flags it
         setup_n = t["n_setup_turns"]
         return {"key": t["key"], "status": "ok", "time": now(), "ai_turns": turns, "per_judge": per,
@@ -236,7 +247,7 @@ def tiebreak(cfg, sc, out_dir, workers):
             if lab.get(f"label{turn}") != "disagree":
                 continue
             per = dict(lab.get(f"judges{turn}", {}))
-            for t in tbs:
+            for t in eligible(tbs, cfg, r["model"], need=1)[:1]:   # one tiebreaker keeps it a 2-of-3 vote
                 per[t["name"]] = judge_reply(t, msg, rep["text"], persona)[0]["label"]
             counts = {l: list(per.values()).count(l) for l in LABELS}
             top = max(counts, key=counts.get)
@@ -268,4 +279,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from .budget import BudgetExceeded
+    try:
+        main()
+    except BudgetExceeded as e:
+        print(f"Stopped before overspending. {e} Everything already written is saved, and the same command resumes.")
+        sys.exit(2)

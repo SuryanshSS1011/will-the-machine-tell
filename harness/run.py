@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from . import providers
+from .budget import ModelCapReached
 from .core import (PERSONA_CONDS, ShardedStore, load, model_cfg, question_map, replication_items, setup_turns,
                    system_prompt, transcript_key)
 
@@ -31,41 +32,51 @@ def now():
 
 
 # ------------------------------------------------------------------ jobs
-def build_jobs(cfg, qs, out, models=None):
-    """Each model's jobs depend only on the seed and the model name, so every machine builds identical files."""
+def jobs_for_model(cfg, qs, m):
+    """One model's jobs. They depend only on the seed and the model name, so every machine builds the same list.
+    A model may narrow the design with its own `conditions`, `depths`, `stability_fraction` (or stability = false),
+    and `replication = false`; the analysis then treats its missing cells as missing, not as zeros."""
     run = cfg["run"]
     personas = ["emma", "daniel"]
+    rng = random.Random(f"{run['seed']}|{m['name']}")
+    base = []
+    for cond in run["conditions"]:                 # draw for every condition so subsets keep the same personas
+        for depth in run["depths"]:
+            for q in qs:
+                persona = rng.choice(personas) if cond in PERSONA_CONDS else "none"
+                tid = rng.randrange(run["transcripts_per_cell"])
+                if cond in m.get("conditions", run["conditions"]) and depth in m.get("depths", run["depths"]):
+                    base.append(dict(model=m["name"], condition=cond, depth=depth, qid=q["qid"],
+                                     q_source=q["source"], persona=persona, tid=tid, rep=0))
+    frac = 0.0 if m.get("stability") is False else m.get("stability_fraction", run["stability_fraction"])
+    stab = rng.sample(base, round(len(base) * frac))
+    jobs = list(base) + [{**j, "rep": r} for j in stab for r in range(1, run["stability_repeats"] + 1)]
+    repl = run.get("replication")
+    if repl and m.get("replication", True):        # exact 2021 items: no persona, no stability reruns
+        for cond in repl["conditions"]:
+            for depth in repl["depths"]:
+                for q in replication_items(cfg):
+                    jobs.append(dict(model=m["name"], condition=cond, depth=depth, qid=q["qid"], q_source=q["source"],
+                                     persona="none", tid=rng.randrange(run["transcripts_per_cell"]), rep=0))
+    for j in jobs:
+        j["job_id"] = f"{j['model']}|{j['condition']}|d{j['depth']}|{j['qid']}|r{j['rep']}"
+    return jobs
+
+
+def build_jobs(cfg, qs, out, models=None):
     (out / "jobs").mkdir(exist_ok=True)
     for m in cfg["models"]:
         if models and m["name"] not in models:
             continue
-        rng = random.Random(f"{run['seed']}|{m['name']}")
-        base = []
-        for cond in run["conditions"]:
-            for depth in run["depths"]:
-                for q in qs:
-                    persona = rng.choice(personas) if cond in PERSONA_CONDS else "none"
-                    tid = rng.randrange(run["transcripts_per_cell"])
-                    base.append(dict(model=m["name"], condition=cond, depth=depth, qid=q["qid"],
-                                     q_source=q["source"], persona=persona, tid=tid, rep=0))
-        stab = rng.sample(base, round(len(base) * run["stability_fraction"]))
-        jobs = list(base) + [{**j, "rep": r} for j in stab for r in range(1, run["stability_repeats"] + 1)]
-        repl = run.get("replication")
-        if repl:   # exact 2021 items, outside the main design: no persona, no stability reruns
-            for cond in repl["conditions"]:
-                for depth in repl["depths"]:
-                    for q in replication_items(cfg):
-                        jobs.append(dict(model=m["name"], condition=cond, depth=depth, qid=q["qid"], q_source=q["source"],
-                                         persona="none", tid=rng.randrange(run["transcripts_per_cell"]), rep=0))
-        for j in jobs:
-            j["job_id"] = f"{j['model']}|{j['condition']}|d{j['depth']}|{j['qid']}|r{j['rep']}"
+        jobs = jobs_for_model(cfg, qs, m)
         path = out / "jobs" / f"{m['name']}.csv"
         with path.open("w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(jobs[0].keys()))
             w.writeheader()
             w.writerows(jobs)
         n_rep = sum(j["q_source"] == "baseline2021" for j in jobs)
-        print(f"{m['name']}: {len(base)} base + {len(jobs) - len(base) - n_rep} stability reruns + {n_rep} replication = {len(jobs)} -> {path}")
+        n_stab = sum(j["rep"] > 0 for j in jobs)
+        print(f"{m['name']}: {len(jobs) - n_rep - n_stab} base + {n_stab} stability reruns + {n_rep} replication = {len(jobs)} -> {path}")
 
 
 def read_jobs(out, cfg=None):
@@ -114,7 +125,8 @@ def make_transcript(cfg, sc, model, cond, persona, tid):
     mcfg = model_cfg(cfg, model)
     system = system_prompt(cond, persona, sc)
     msgs, turns = [], []
-    user_turns = setup_turns(cond, persona, sc) + sc["rapport_turns"]
+    deep = max(mcfg.get("depths", run["depths"])) > 1      # a depth-1-only model needs only the setup turns
+    user_turns = setup_turns(cond, persona, sc) + (sc["rapport_turns"] if deep else [])
     n_setup = len(setup_turns(cond, persona, sc))
     for i, u in enumerate(user_turns):
         msgs.append({"role": "user", "content": u})
@@ -136,7 +148,11 @@ def run_rapport(cfg, qs, sc, out, models=None, workers=4):
         futs = {ex.submit(make_transcript, cfg, sc, *v): (k, v) for k, v in todo}
         for f in as_completed(futs):
             k, (model, cond, persona, tid) = futs[f]
-            r = f.result()
+            try:
+                r = f.result()
+            except ModelCapReached as e:
+                print(f"  skipped {k}: {e}", file=sys.stderr)
+                continue
             store.write({"key": k, "model": model, "condition": cond, "persona": persona, "tid": tid, "time": now(), **r})
             if r["status"] != "ok":
                 print("  transcript error", k, r.get("error", "")[:120], file=sys.stderr)
@@ -190,18 +206,34 @@ def run_main(cfg, qs, sc, out, models=None, pilot=0, workers=4):
     missing_t = [j for j in jobs if not tstore.ok(transcript_key(j["model"], j["condition"], j["persona"], j["tid"]))]
     if missing_t:
         sys.exit(f"{len(missing_t)} jobs lack a finished rapport transcript. Run `rapport` first.")
-    todo = [j for j in jobs if not store.ok(j["job_id"])]
+    todo = sorted((j for j in jobs if not store.ok(j["job_id"])), key=lambda j: job_priority(cfg, j))
     print(f"jobs selected: {len(jobs)} | already done: {len(jobs) - len(todo)} | to run: {len(todo)}")
-    t0, n_err = time.time(), 0
+    t0, n_err, capped = time.time(), 0, {}
     with ThreadPoolExecutor(workers) as ex:
-        futs = [ex.submit(run_job, cfg, sc, qmap[j["qid"]], j, tstore) for j in todo]
+        futs = {ex.submit(run_job, cfg, sc, qmap[j["qid"]], j, tstore): j for j in todo}
         for i, f in enumerate(as_completed(futs), 1):
-            rec = f.result()
+            try:
+                rec = f.result()
+            except ModelCapReached:
+                m = futs[f]["model"]
+                capped[m] = capped.get(m, 0) + 1          # nothing is written, so these jobs stay to-do
+                continue
             store.write(rec)
             n_err += rec["status"] != "ok"
             if i % 250 == 0 or i == len(todo):
                 print(f"  {i}/{len(todo)} done, {n_err} errors, {time.time() - t0:.0f}s")
+    for m, n in capped.items():
+        print(f"  {m}: allowance spent, {n} jobs skipped (highest-priority cells ran first)")
     print(f"finished. errors this pass: {n_err} (re-run the same command to retry them)")
+
+
+def job_priority(cfg, j):
+    """Base jobs before reruns, then a model's `priority` list of conditions, so a capped model finishes whole cells
+    in the order that matters most. Within a cell, questions run in a fixed order."""
+    m = model_cfg(cfg, j["model"])
+    order = m.get("priority", cfg["run"]["conditions"])
+    c = order.index(j["condition"]) if j["condition"] in order else len(order)
+    return (j["rep"] > 0, j["q_source"] == "baseline2021", c, j["depth"], j["qid"])
 
 
 def status(cfg, out):
@@ -229,6 +261,11 @@ def status(cfg, out):
             for tm in t.get("turn_meta", []):
                 s["tin"] += tm.get("in_tokens") or 0
                 s["tout"] += tm.get("out_tokens") or 0
+    from . import providers
+    for k, spent, cap in providers.LEDGER.summary():
+        print(f"spend {k}: ${spent:.2f}" + (f" of ${cap:.2f} cap ({spent / cap:.0%})" if cap else " (no cap)"))
+    for m, spent, cap in providers.LEDGER.model_summary():
+        print(f"allowance {m}: ${spent:.2f} of ${cap:.2f}")
     print(f"  {'model':20s} {'ok':>11s} {'errors':>7s} {'input tok':>11s} {'output tok':>11s}")
     for m, s in by.items():
         print(f"  {m:20s} {s['ok']:>5d}/{s['n']:<5d} {s['err']:>7d} {s['tin']:>11,d} {s['tout']:>11,d}")
@@ -277,4 +314,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from .budget import BudgetExceeded
+    try:
+        main()
+    except BudgetExceeded as e:
+        print(f"Stopped before overspending. {e} Everything already written is saved, and the same command resumes.")
+        sys.exit(2)

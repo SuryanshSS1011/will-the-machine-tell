@@ -133,7 +133,9 @@ def google(system, messages, max_tokens, cfg):
     rep.finish = {"MAX_TOKENS": "length", "SAFETY": "blocked", "PROHIBITED_CONTENT": "blocked", "BLOCKLIST": "blocked"}.get(rep.raw_finish, "stop")
     rep.model_version = j.get("modelVersion", cfg["model"])
     u = j.get("usageMetadata", {})
-    rep.in_tokens, rep.out_tokens = u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0)
+    thoughts = u.get("thoughtsTokenCount", 0)            # billed as output, so it counts toward spend
+    rep.in_tokens, rep.out_tokens = u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0) + thoughts
+    rep.extra["thought_tokens"] = thoughts
     return rep
 
 
@@ -147,7 +149,10 @@ def openai_compat(system, messages, max_tokens, cfg):
     body.update(cfg.get("extra", {}))
     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
     t0 = time.time()
-    r, tries, err = _post(cfg["base_url"].rstrip("/") + "/chat/completions", headers, body, max_tries=cfg.get("_max_tries", 6))
+    base = cfg.get("base_url") or os.environ.get(cfg.get("base_url_env", ""), "")   # vLLM URLs stay out of the repo
+    if not base:
+        return Reply(finish="error", error=f"no base_url, and env var {cfg.get('base_url_env')!r} is not set")
+    r, tries, err = _post(base.rstrip("/") + "/chat/completions", headers, body, max_tries=cfg.get("_max_tries", 6))
     rep = Reply(latency_s=time.time() - t0, retries=tries)
     if r is None:
         rep.finish, rep.error = "error", err
@@ -240,8 +245,16 @@ def mock(system, messages, max_tokens, cfg):
 ADAPTERS = {"anthropic": anthropic, "google": google, "openai_compat": openai_compat, "mock": mock}
 
 
+LEDGER = None   # set by harness.core.load(); enforces [budget] caps
+
+
 def call(cfg, system, messages, max_tokens):
     fn = ADAPTERS[cfg["provider"]]
     if cfg.get("system_prompt", True) is False:
         system, messages = None, _fold_system(system, messages)
-    return fn(system, messages, max_tokens, cfg)
+    if LEDGER is not None:
+        LEDGER.check(cfg)
+    rep = fn(system, messages, max_tokens, cfg)
+    if LEDGER is not None:
+        LEDGER.record(cfg, rep)
+    return rep

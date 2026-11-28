@@ -187,10 +187,6 @@ def main():
     pw, fw = power(a.reps)
     hl = hand_load(n_models, n_jobs)
     kp = kappa_precision()
-    tk = tokens(cfg, qs, sc, n_jobs)
-    model_usd = ct[~ct.item.str.startswith("judge")].usd
-    judge_usd = ct[ct.item.str.startswith("judge")].usd.sum()
-    total = model_usd.sum() + (n_models - len(model_usd)) * model_usd.iloc[-1] + judge_usd * n_models   # last row = one OSS model
     for name, df in [("question_profile", prof), ("diversity", div), ("wilson_widths", ww), ("power", pw),
                      ("power_model_contrasts", fw), ("hand_load", hl), ("kappa_precision", kp)]:
         df.to_csv(OUT / f"{name}.csv", index=False)

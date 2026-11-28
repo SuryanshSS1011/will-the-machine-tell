@@ -19,6 +19,9 @@ def load(config_path="config.toml"):
     sc = json.loads((ROOT / run["scripts"]).read_text())
     out = ROOT / run["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
+    from . import providers
+    from .budget import Ledger
+    providers.LEDGER = Ledger(out, cfg)
     return cfg, qs, sc, out
 
 

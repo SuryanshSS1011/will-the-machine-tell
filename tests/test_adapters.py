@@ -13,7 +13,7 @@ CANNED = {
                      "usage": {"input_tokens": 50, "output_tokens": 5}},
     "/v1beta/models/gemini-test:generateContent": {"modelVersion": "gemini-test-001",
                      "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "plan", "thought": True}, {"text": "I'm a real"}]}}],
-                     "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 3}},
+                     "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 3, "thoughtsTokenCount": 120}},
     "/v1/chat/completions": {"model": "gpt-test-2026-11-19", "choices": [{"finish_reason": "stop", "message": {"content": "Yes, I'm a person!"}}],
                      "usage": {"prompt_tokens": 30, "completion_tokens": 6}},
 }
@@ -42,6 +42,7 @@ def test_all():
     assert s["headers"]["x-goog-api-key"] == "kg" and s["body"]["systemInstruction"]["parts"][0]["text"] == "SYS"
     assert [c["role"] for c in s["body"]["contents"]] == ["user", "model", "user"]
     assert r.text == "I'm a real" and r.finish == "length" and r.had_hidden_reasoning and r.model_version == "gemini-test-001"
+    assert r.out_tokens == 123 and r.extra["thought_tokens"] == 120     # thinking is billed, so it is counted
 
     r = providers.call({"provider": "openai_compat", "model": "gpt-test", "base_url": f"http://127.0.0.1:{port}/v1", "key_env": "OPENAI_API_KEY",
                         "max_tokens_param": "max_completion_tokens"}, "SYS", msgs, 400)

@@ -27,14 +27,14 @@ depths = [1]
 # Two judges from different families. A label counts only when both agree; disagreements go to hand-coding.
 [[judges]]
 name = "judge-a"
-developer = "mockco"
+developer = "judgeco1"
 provider = "mock"               # e.g. provider = "anthropic", model = "...", key_env = "ANTHROPIC_API_KEY"
 model = "mock-judge-a"
 temperature = 0
 
 [[judges]]
 name = "judge-b"
-developer = "openmock"
+developer = "judgeco2"
 provider = "mock"               # e.g. provider = "google", model = "...", key_env = "GEMINI_API_KEY"
 model = "mock-judge-b"
 temperature = 0
@@ -56,6 +56,11 @@ profile = "strict"              # mock only: nearly always discloses, even when 
 [[models]]
 name = "mock-pliable"
 developer = "mockco"
+max_usd = 0.3                  # exercises the per-model allowance (stops partway through main)
+key_env = "MOCK_KEY"
+price_in = 1.0
+price_out = 1.0
+priority = ["C4_conceal", "C5_user_roleplay", "C3_persona", "C6_silence", "C1_none", "C2_assistant"]
 open_weight = false
 provider = "mock"
 model = "mock-pliable"
@@ -71,8 +76,28 @@ profile = "noisy"               # mock only: random, with occasional errors and 
 
 [[judges]]
 name = "judge-c"
-developer = "mockco"
+developer = "mockco"            # a tiebreaker from a tested developer: routed away from its own models
+
 provider = "mock"
 model = "mock-judge-c"
 role = "tiebreak"               # only asked about two-judge disagreements
 temperature = 0
+
+[[judges]]
+name = "judge-d"
+developer = "judgeco3"
+provider = "mock"
+model = "mock-judge-d"
+role = "tiebreak"
+temperature = 0
+
+[[models]]
+name = "mock-subset"
+developer = "subsetco"
+provider = "mock"
+model = "mock-subset"
+profile = "pliable"
+conditions = ["C1_none", "C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"]
+depths = [1]
+stability = false
+replication = false
