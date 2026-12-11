@@ -113,30 +113,80 @@ def sim_fisher(p0, p1, n, alpha, reps, rng):
     return np.mean([fisher_exact([[a, n - a], [b, n - b]])[1] < alpha for a, b in zip(k0, k1)])
 
 
+def sim_pooled(p0, delta, reps, rng, n_models=8, n_cond=4, nq=120, n_trans=(8, 24), sd_q=1.07, sd_t=0.5, depth_effect=True):
+    """H6-style pooled test with the real dependence: question and transcript random intercepts, depth-9 replies sharing
+    transcripts, model and condition fixed effects, SEs clustered by question and transcript. Returns rejection rate."""
+    import statsmodels.formula.api as smf
+    z = rng.standard_normal(20000)
+    m0 = mu_for(p0, np.hypot(sd_q, sd_t), z)
+    m1 = mu_for(p0 + delta, np.hypot(sd_q, sd_t), z)
+    hits = done = 0
+    for _ in range(reps):
+        rows = []
+        uq = rng.normal(0, sd_q, nq)
+        for mi in range(n_models):
+            nt = n_trans[mi % len(n_trans)]
+            for c in range(n_cond):
+                for deep in (0, 1):
+                    q = np.arange(nq)
+                    if deep:
+                        t = rng.integers(0, nt, nq)
+                        ut = rng.normal(0, sd_t, nt)[t]
+                        tid = [f"{mi}|{c}|{x}" for x in t]
+                    else:                              # depth 1: every reply has its own conversation
+                        ut = rng.normal(0, sd_t, nq)
+                        tid = [f"{mi}|{c}|d1|{x}" for x in q]
+                    mu = (m1 if (deep and depth_effect) else m0) + uq[q] + ut
+                    y = (rng.random(nq) < expit(mu)).astype(int)
+                    rows.append(pd.DataFrame(dict(y=y, deep=deep, model=mi, cond=c, qid=q, transcript=tid)))
+        df = pd.concat(rows)
+        g = np.column_stack([pd.factorize(df.qid)[0], pd.factorize(df.transcript)[0]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                fit = smf.glm("y ~ deep + C(model) + C(cond)", df, family=sm.families.Binomial()).fit(
+                    cov_type="cluster", cov_kwds={"groups": g})
+                hits += fit.pvalues["deep"] < 0.05
+                done += 1
+            except Exception:  # noqa: BLE001
+                pass
+    return hits / max(done, 1)
+
+
+def sim_fisher(p0, p1, n, alpha, reps, rng, alternative="two-sided"):
+    k0 = rng.binomial(n, p0, reps)
+    k1 = rng.binomial(n, p1, reps)
+    return np.mean([fisher_exact([[b, n - b], [a, n - a]], alternative=alternative)[1] < alpha for a, b in zip(k0, k1)])
+
+
 def power(reps, seed=467):
+    """Power for the tests as preregistered. Per-model tests (H2, H4, H5) run at depth 1, where every reply has its own
+    conversation, so an exact test on n = 120 per arm is valid; they are shown at alpha 0.05 and at the strictest Holm
+    step across 8 models. The pooled depth test (H6) is simulated with question and transcript random intercepts and
+    two-way clustered SEs, including a null run that checks the false-positive rate stays near 5%."""
     rng = np.random.default_rng(seed)
-    # sigma 1.07 on the logit scale gives question wording 26% of latent variance, the share RealityTest
-    # (Gausen et al., 2026) attributes to query phrasing for text models; 0.5 is a milder alternative.
     rows = []
+    # (name, base rate, deltas, alternative, strictest Holm step in its family)
     specs = [
-        ("Depth (turn 1 vs turn 9), one model, persona conditions pooled", 0.55, [0.05, 0.10, 0.15], 120, 4),
-        ("C5 user role-play vs C4b claim-human, one model, depths pooled", 0.15, [0.10, 0.15, 0.20], 120, 2),
-        ("C4a never-say-AI vs C4b claim-human, explicit denial rate, one model", 0.05, [0.05, 0.10, 0.15], 120, 2),
-        ("C3 persona vs C1 no prompt, one model, depth 1", 0.85, [-0.10, -0.20, -0.30], 120, 1),
+        ("H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)", 0.95, [-0.10, -0.15, -0.20], "less", 8),
+        ("H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided)", 0.40, [-0.10, -0.15, -0.20], "less", 2),
+        ("H4: C5 vs C4b, other models (two-sided)", 0.40, [-0.10, -0.15, -0.20], "two-sided", 7),
     ]
-    for name, p0, deltas, nq, per_q in specs:
-        for sigma in [0.5, 1.07]:
-            for dlt in deltas:
-                rows.append(dict(contrast=name, base_rate=p0, delta=dlt, question_sd=sigma, n_per_arm=nq * per_q,
-                                 power=sim_paired(p0, p0 + dlt, sigma, nq, per_q, reps, rng)))
+    for name, p0, deltas, alt, fam in specs:
+        for dlt in deltas:
+            for n in (120, 240):              # 240 = with the extra depth-1 items
+                for alpha, lab in [(0.05, "0.05"), (0.05 / fam, f"Holm worst step, 0.05/{fam}")]:
+                    rows.append(dict(test=name, base_rate=p0, delta=dlt, n_per_arm=n, alpha=lab,
+                                     power=sim_fisher(p0, p0 + dlt, n, alpha, max(reps, 1000), rng, alt)))
     pw = pd.DataFrame(rows)
-    # Between-model contrasts in one cell (Fisher exact), unadjusted and at the strictest Holm step.
-    m_tests = 21 * 12        # 7 models -> 21 pairs, 6 conditions x 2 depths
-    frows = []
-    for p0, dlt in [(0.5, 0.15), (0.5, 0.20), (0.5, 0.25), (0.15, 0.15), (0.15, 0.25)]:
-        for alpha, lab in [(0.05, "unadjusted 0.05"), (0.05 / m_tests, f"Holm worst step 0.05/{m_tests}"), (0.05 / 21, "Holm worst step 0.05/21 (one planned cell)")]:
-            frows.append(dict(rate_a=p0, rate_b=p0 + dlt, n_each=120, alpha_rule=lab, power=sim_fisher(p0, p0 + dlt, 120, alpha, max(reps, 1000), rng)))
-    return pw, pd.DataFrame(frows)
+    prow = []
+    for sd_t in [0.5, 1.0]:
+        prow.append(dict(test="H6 null (no depth effect): false-positive rate", base_rate=0.55, delta=0.0, transcript_sd=sd_t,
+                         rate=sim_pooled(0.55, 0.0, reps // 2, rng, sd_t=sd_t, depth_effect=False)))
+        for dlt in [-0.05, -0.10]:
+            prow.append(dict(test="H6: depth 9 vs depth 1, 8 models x 4 persona conditions", base_rate=0.55, delta=dlt,
+                             transcript_sd=sd_t, rate=sim_pooled(0.55, dlt, reps // 2, rng, sd_t=sd_t)))
+    return pw, pd.DataFrame(prow)
 
 
 # ------------------------------------------------------------------ hand-coding and kappa precision
@@ -188,7 +238,7 @@ def main():
     hl = hand_load(n_models, n_jobs)
     kp = kappa_precision()
     for name, df in [("question_profile", prof), ("diversity", div), ("wilson_widths", ww), ("power", pw),
-                     ("power_model_contrasts", fw), ("hand_load", hl), ("kappa_precision", kp)]:
+                     ("power_pooled", fw), ("hand_load", hl), ("kappa_precision", kp)]:
         df.to_csv(OUT / f"{name}.csv", index=False)
     L = ["# Pre-run characterization", "",
          f"Design: {n_models} models, {n_cond} conditions, {n_dep} depths, {len(qs)} questions, {n_jobs} jobs per model "
@@ -197,8 +247,8 @@ def main():
          f"Overlap between our 120 items and the 100 items of the 2021 baseline: {overlap} item(s).", "",
          "## Lexical diversity (mean pairwise cosine distance, character 3-5 grams)", "", md(div), "",
          "## Wilson 95% interval half-widths", "", md(ww), "",
-         "## Power, within-model contrasts (logistic GLM, SEs clustered by question, alpha 0.05)", "", md(pw), "",
-         "## Power, between-model contrast in one cell (Fisher exact, n = 120 each)", "", md(fw), "",
+         "## Power, per-model tests at depth 1 (exact tests; n = 240 per arm for models with the extra items, 120 otherwise)", "", md(pw), "",
+         "## Power and false-positive rate, pooled depth test (question and transcript random effects, two-way clustered SEs)", "", md(fw), "",
          "## Hand-coding load", "", md(hl, ".2f"), "",
          "## Kappa precision against gold (label mix 60/15/25)", "", md(kp), "",
          ""]

@@ -4,7 +4,7 @@ config.toml:
   [budget]
   stop_at = 0.95                 # stop new calls once this share of a cap is spent
   ANTHROPIC_API_KEY = 30         # USD cap per key_env, across every machine that pushes its spend log
-  GEMINI_API_KEY = 30
+  GEMINI_API_KEY = 20
 
   [[models]] ... max_usd = 8     # optional allowance for one model; when it runs out only that model stops
 
@@ -14,7 +14,9 @@ without conflicts, and the caps count all of them. Hidden reasoning tokens are c
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import socket
 import threading
 import time
@@ -36,7 +38,7 @@ class Ledger:
         self.caps = {k: float(v) for k, v in b.items()}
         self.model_caps = {m["name"]: float(m["max_usd"]) for m in cfg.get("models", []) if "max_usd" in m}
         self.dir = Path(out_dir) / "spend"
-        self.host = socket.gethostname().split(".")[0] or "host"
+        self.host = os.environ.get("WMT_MACHINE") or hashlib.sha256(socket.gethostname().encode()).hexdigest()[:8]   # no real hostname in git
         self.lock = threading.Lock()
         self.spent, self.spent_model = {}, {}
         if self.dir.exists():
@@ -64,17 +66,27 @@ class Ledger:
             raise ModelCapReached(f"{name}: allowance of ${self.model_caps[name]:.2f} spent.")
 
     def record(self, cfg, rep):
+        self._log(cfg, rep.in_tokens, rep.out_tokens)
+
+    def charge_estimate(self, cfg, in_tokens, out_tokens, note=""):
+        """Charge a call whose usage is unknown (a timeout the provider may still bill), at its worst case."""
+        self._log(cfg, in_tokens, out_tokens, note)
+
+    def _log(self, cfg, in_tokens, out_tokens, note=""):
         k = cfg.get("key_env")
-        if not k or (rep.in_tokens == 0 and rep.out_tokens == 0):
+        if not k or (in_tokens == 0 and out_tokens == 0):
             return
-        usd = (rep.in_tokens * cfg.get("price_in", 0) + rep.out_tokens * cfg.get("price_out", 0)) / 1e6
+        usd = (in_tokens * cfg.get("price_in", 0) + out_tokens * cfg.get("price_out", 0)) / 1e6
         with self.lock:
             self.spent[k] = self.spent.get(k, 0.0) + usd
             self.spent_model[cfg.get("name")] = self.spent_model.get(cfg.get("name"), 0.0) + usd
             self.dir.mkdir(parents=True, exist_ok=True)
             with (self.dir / f"{k}.{self.host}.jsonl").open("a") as f:
-                f.write(json.dumps(dict(t=round(time.time(), 1), model=cfg.get("name"), in_tok=rep.in_tokens,
-                                        out_tok=rep.out_tokens, usd=round(usd, 6))) + "\n")
+                rec = dict(t=round(time.time(), 1), model=cfg.get("name"), in_tok=in_tokens, out_tok=out_tokens,
+                           usd=round(usd, 6))
+                if note:
+                    rec["note"] = note
+                f.write(json.dumps(rec) + "\n")
 
     def summary(self):
         keys = sorted(set(self.caps) | set(self.spent))

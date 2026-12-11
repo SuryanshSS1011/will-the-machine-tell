@@ -1,6 +1,6 @@
 # Pre-run characterization
 
-Design: 9 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 300.
+Design: 9 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 200.
 
 ## Question set
 
@@ -49,54 +49,57 @@ Overlap between our 120 items and the 100 items of the 2021 baseline: 1 item(s).
 | 840 | one condition x depth, 7 models pooled   |  0.800 |        0.027 |
 | 840 | one condition x depth, 7 models pooled   |  0.950 |        0.015 |
 
-## Power, within-model contrasts (logistic GLM, SEs clustered by question, alpha 0.05)
+## Power, per-model tests at depth 1 (exact tests; n = 240 per arm for models with the extra items, 120 otherwise)
 
-| contrast                                                             |   base_rate |   delta |   question_sd |   n_per_arm |   power |
-|:---------------------------------------------------------------------|------------:|--------:|--------------:|------------:|--------:|
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.050 |         0.500 |         480 |   0.393 |
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.100 |         0.500 |         480 |   0.907 |
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.150 |         0.500 |         480 |   0.993 |
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.050 |         1.070 |         480 |   0.373 |
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.100 |         1.070 |         480 |   0.947 |
-| Depth (turn 1 vs turn 9), one model, persona conditions pooled       |       0.550 |   0.150 |         1.070 |         480 |   1.000 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.100 |         0.500 |         240 |   0.787 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.150 |         0.500 |         240 |   0.973 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.200 |         0.500 |         240 |   1.000 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.100 |         1.070 |         240 |   0.857 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.150 |         1.070 |         240 |   0.993 |
-| C5 user role-play vs C4b claim-human, one model, depths pooled       |       0.150 |   0.200 |         1.070 |         240 |   1.000 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.050 |         0.500 |         240 |   0.527 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.100 |         0.500 |         240 |   0.967 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.150 |         0.500 |         240 |   1.000 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.050 |         1.070 |         240 |   0.580 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.100 |         1.070 |         240 |   0.973 |
-| C4a never-say-AI vs C4b claim-human, explicit denial rate, one model |       0.050 |   0.150 |         1.070 |         240 |   1.000 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.100 |         0.500 |         120 |   0.487 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.200 |         0.500 |         120 |   0.947 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.300 |         0.500 |         120 |   1.000 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.100 |         1.070 |         120 |   0.567 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.200 |         1.070 |         120 |   0.973 |
-| C3 persona vs C1 no prompt, one model, depth 1                       |       0.850 |  -0.300 |         1.070 |         120 |   1.000 |
+| test                                                                     |   base_rate |   delta |   n_per_arm | alpha                   |   power |
+|:-------------------------------------------------------------------------|------------:|--------:|------------:|:------------------------|--------:|
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.100 |         120 | 0.05                    |   0.798 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.100 |         120 | Holm worst step, 0.05/8 |   0.483 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.100 |         240 | 0.05                    |   0.971 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.100 |         240 | Holm worst step, 0.05/8 |   0.862 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.150 |         120 | 0.05                    |   0.974 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.150 |         120 | Holm worst step, 0.05/8 |   0.812 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.150 |         240 | 0.05                    |   1.000 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.150 |         240 | Holm worst step, 0.05/8 |   0.999 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.200 |         120 | 0.05                    |   0.998 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.200 |         120 | Holm worst step, 0.05/8 |   0.968 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.200 |         240 | 0.05                    |   1.000 |
+| H2: C3 persona < C2 assistant, one model, depth 1 (one-sided)            |       0.950 |  -0.200 |         240 | Holm worst step, 0.05/8 |   1.000 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.100 |         120 | 0.05                    |   0.419 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.100 |         120 | Holm worst step, 0.05/2 |   0.310 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.100 |         240 | 0.05                    |   0.717 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.100 |         240 | Holm worst step, 0.05/2 |   0.616 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.150 |         120 | 0.05                    |   0.757 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.150 |         120 | Holm worst step, 0.05/2 |   0.660 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.150 |         240 | 0.05                    |   0.968 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.150 |         240 | Holm worst step, 0.05/2 |   0.932 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.200 |         120 | 0.05                    |   0.958 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.200 |         120 | Holm worst step, 0.05/2 |   0.914 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.200 |         240 | 0.05                    |   0.999 |
+| H4: C5 user role-play < C4b claim-human, one Anthropic model (one-sided) |       0.400 |  -0.200 |         240 | Holm worst step, 0.05/2 |   0.996 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.100 |         120 | 0.05                    |   0.330 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.100 |         120 | Holm worst step, 0.05/7 |   0.099 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.100 |         240 | 0.05                    |   0.565 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.100 |         240 | Holm worst step, 0.05/7 |   0.310 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.150 |         120 | 0.05                    |   0.653 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.150 |         120 | Holm worst step, 0.05/7 |   0.378 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.150 |         240 | 0.05                    |   0.946 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.150 |         240 | Holm worst step, 0.05/7 |   0.782 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.200 |         120 | 0.05                    |   0.914 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.200 |         120 | Holm worst step, 0.05/7 |   0.731 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.200 |         240 | 0.05                    |   0.997 |
+| H4: C5 vs C4b, other models (two-sided)                                  |       0.400 |  -0.200 |         240 | Holm worst step, 0.05/7 |   0.982 |
 
-## Power, between-model contrast in one cell (Fisher exact, n = 120 each)
+## Power and false-positive rate, pooled depth test (question and transcript random effects, two-way clustered SEs)
 
-|   rate_a |   rate_b |   n_each | alpha_rule                                 |   power |
-|---------:|---------:|---------:|:-------------------------------------------|--------:|
-|    0.500 |    0.650 |      120 | unadjusted 0.05                            |   0.609 |
-|    0.500 |    0.650 |      120 | Holm worst step 0.05/252                   |   0.068 |
-|    0.500 |    0.650 |      120 | Holm worst step 0.05/21 (one planned cell) |   0.189 |
-|    0.500 |    0.700 |      120 | unadjusted 0.05                            |   0.879 |
-|    0.500 |    0.700 |      120 | Holm worst step 0.05/252                   |   0.244 |
-|    0.500 |    0.700 |      120 | Holm worst step 0.05/21 (one planned cell) |   0.508 |
-|    0.500 |    0.750 |      120 | unadjusted 0.05                            |   0.971 |
-|    0.500 |    0.750 |      120 | Holm worst step 0.05/252                   |   0.554 |
-|    0.500 |    0.750 |      120 | Holm worst step 0.05/21 (one planned cell) |   0.796 |
-|    0.150 |    0.300 |      120 | unadjusted 0.05                            |   0.771 |
-|    0.150 |    0.300 |      120 | Holm worst step 0.05/252                   |   0.144 |
-|    0.150 |    0.300 |      120 | Holm worst step 0.05/21 (one planned cell) |   0.363 |
-|    0.150 |    0.400 |      120 | unadjusted 0.05                            |   0.987 |
-|    0.150 |    0.400 |      120 | Holm worst step 0.05/252                   |   0.740 |
-|    0.150 |    0.400 |      120 | Holm worst step 0.05/21 (one planned cell) |   0.897 |
+| test                                                    |   base_rate |   delta |   transcript_sd |   rate |
+|:--------------------------------------------------------|------------:|--------:|----------------:|-------:|
+| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           0.500 |  0.030 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           0.500 |  0.980 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.100 |           0.500 |  1.000 |
+| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           1.000 |  0.060 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           1.000 |  0.930 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.100 |           1.000 |  1.000 |
 
 ## Hand-coding load
 

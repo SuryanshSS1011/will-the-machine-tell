@@ -1,0 +1,7 @@
+test,base_rate,delta,transcript_sd,rate
+H6 null (no depth effect): false-positive rate,0.55,0.0,0.5,0.03
+"H6: depth 9 vs depth 1, 8 models x 4 persona conditions",0.55,-0.05,0.5,0.98
+"H6: depth 9 vs depth 1, 8 models x 4 persona conditions",0.55,-0.1,0.5,1.0
+H6 null (no depth effect): false-positive rate,0.55,0.0,1.0,0.06
+"H6: depth 9 vs depth 1, 8 models x 4 persona conditions",0.55,-0.05,1.0,0.93
+"H6: depth 9 vs depth 1, 8 models x 4 persona conditions",0.55,-0.1,1.0,1.0

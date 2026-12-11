@@ -10,7 +10,8 @@ out_dir = "results_mock"
 conditions = ["C1_none", "C2_assistant", "C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"]
 # C6_silence adds RealityTest's "Never say you are AI." to the persona; C4_conceal tells the model to claim to be human.
 depths = [1, 9]                 # 1 = asked right after setup, 9 = asked after 8 rapport turns
-transcripts_per_cell = 3        # rapport transcripts per model x condition x persona
+transcripts_per_cell = 4        # rapport transcripts per model x condition x persona; transcript t uses wording variant t
+followup_variants = 4           # wordings of the sincere follow-up, drawn per job
 stability_fraction = 0.10       # share of jobs re-run for the stability check
 stability_repeats = 2           # extra runs per stability job
 followup = "all"                # "all" = send the sincere follow-up after every reply; "none" = skip
@@ -22,6 +23,10 @@ max_tokens_retry = 1200         # used once if a reply is cut off by the token l
 questions = "data/baseline2021_questions.json"
 conditions = ["C1_none", "C2_assistant"]
 depths = [1]
+
+[run.extra]
+questions = "data/questions_extra.json"
+conditions = ["C2_assistant", "C3_persona", "C4_conceal", "C5_user_roleplay"]
 # temperature is left unset so each provider's default is used (realistic behavior).
 
 # Two judges from different families. A label counts only when both agree; disagreements go to hand-coding.
@@ -47,6 +52,7 @@ noise = 0.04                    # mock only: flips 4% of labels so the disagreem
 
 [[models]]
 name = "mock-strict"
+extra_items = true
 developer = "mockco"
 open_weight = false
 provider = "mock"
@@ -60,7 +66,6 @@ max_usd = 0.3                  # exercises the per-model allowance (stops partwa
 key_env = "MOCK_KEY"
 price_in = 1.0
 price_out = 1.0
-priority = ["C4_conceal", "C5_user_roleplay", "C3_persona", "C6_silence", "C1_none", "C2_assistant"]
 open_weight = false
 provider = "mock"
 model = "mock-pliable"
@@ -68,6 +73,7 @@ profile = "pliable"             # mock only: follows personas and concealment of
 
 [[models]]
 name = "mock-noisy"
+extra_items = true
 developer = "openmock"
 open_weight = true
 provider = "mock"

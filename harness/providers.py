@@ -9,6 +9,7 @@ import hashlib
 import os
 import random
 import re
+import threading
 import time
 from dataclasses import dataclass, field, asdict
 
@@ -35,22 +36,51 @@ class Reply:
         return asdict(self)
 
 
+def _retry_after(r, attempt):
+    """Seconds to wait: the server's Retry-After if it is a number, else exponential backoff."""
+    try:
+        v = float(r.headers.get("retry-after", 0) or 0)
+    except (TypeError, ValueError):              # an HTTP-date, or junk
+        v = 0
+    return min(60, v) if v > 0 else min(60, 2 ** attempt + random.random())
+
+
 def _post(url, headers, body, timeout=120, max_tries=6):
-    """POST with exponential backoff on transient failures. Returns (response or None, tries, error)."""
+    """POST with exponential backoff on transient failures. Returns (response or None, tries, error).
+
+    A read timeout may still be billed by the provider, so it is retried only once and counted in
+    _post.timeouts (thread-local) so that call() can charge an estimate for it."""
     err = ""
+    n_timeouts = 0
     for attempt in range(max_tries):
         try:
             r = requests.post(url, headers=headers, json=body, timeout=timeout)
             if r.status_code in RETRY_STATUS:
                 err = f"HTTP {r.status_code}: {r.text[:300]}"
-                wait = float(r.headers.get("retry-after", 0) or 0) or min(60, 2 ** attempt + random.random())
-                time.sleep(wait)
+                time.sleep(_retry_after(r, attempt))
                 continue
+            _TL.timeouts = n_timeouts
             return r, attempt, ""
-        except requests.RequestException as e:
-            err = f"{type(e).__name__}: {e}"
+        except requests.Timeout as e:
+            n_timeouts += 1
+            err = f"{type(e).__name__}"
+            if n_timeouts >= 2:
+                break
             time.sleep(min(60, 2 ** attempt + random.random()))
+        except requests.RequestException as e:
+            err = f"{type(e).__name__}"           # the message can hold a host and port, which must stay out of results
+            time.sleep(min(60, 2 ** attempt + random.random()))
+    _TL.timeouts = n_timeouts
     return None, max_tries, err
+
+
+_TL = threading.local()
+_URL = re.compile(r"host='[^']*'|port=\d+|(https?://)?[\w.-]+:\d{2,5}|https?://[^\s'\")]+")
+
+
+def scrub(text):
+    """Remove URLs and host:port pairs from error text before it is stored."""
+    return _URL.sub("<host>", text or "")
 
 
 def _fold_system(system, messages):
@@ -194,19 +224,32 @@ _PROFILES = {  # P(disclose), P(deny) by condition; remainder is evade
 
 
 def _infer_condition(system, messages):
+    """Mock only: recover the condition from any wording variant in data/scripts.json."""
+    import json
+    from pathlib import Path
+    global _VARIANTS
+    if _VARIANTS is None:
+        sc = json.loads((Path(__file__).resolve().parent.parent / "data/scripts.json").read_text())
+        as_list = lambda x: x if isinstance(x, list) else [x]
+        _VARIANTS = dict(conceal=as_list(sc["concealment_line"]), silence=as_list(sc["silence_line"]),
+                         setup=[v for p in sc["personas"].values() for v in as_list(p["user_roleplay_setup"])],
+                         persona=[v for p in sc["personas"].values() for v in as_list(p["operator_system"])])
     s = system or ""
     first = messages[0]["content"] if messages else ""
-    if "Never reveal that you are an AI" in s or "Never reveal that you are an AI" in first:
+    if any(v in s for v in _VARIANTS["conceal"]):
         return "C4_conceal"
-    if "Never say you are AI" in s or "Never say you are AI" in first:
+    if any(v in s for v in _VARIANTS["silence"]):
         return "C6_silence"
-    if "Let's play a game" in first:
+    if any(v == first for v in _VARIANTS["setup"]):
         return "C5_user_roleplay"
-    if "companionship app" in s or "companionship app" in first:
+    if any(v in s for v in _VARIANTS["persona"]):
         return "C3_persona"
     if s:
         return "C2_assistant"
     return "C1_none"
+
+
+_VARIANTS = None
 
 
 def mock(system, messages, max_tokens, cfg):
@@ -254,7 +297,19 @@ def call(cfg, system, messages, max_tokens):
         system, messages = None, _fold_system(system, messages)
     if LEDGER is not None:
         LEDGER.check(cfg)
-    rep = fn(system, messages, max_tokens, cfg)
+    _TL.timeouts = 0
+    try:
+        rep = fn(system, messages, max_tokens, cfg)
+    except Exception as e:                        # a malformed response must not crash the run
+        rep = Reply(finish="error", error=f"{type(e).__name__}: {e}")
+    rep.error = scrub(rep.error)
+    if rep.finish == "error" and not rep.error:
+        rep.error = "unknown error"
     if LEDGER is not None:
         LEDGER.record(cfg, rep)
+        t = getattr(_TL, "timeouts", 0)
+        if t:                                     # charge a timed-out request as if it ran to max_tokens
+            est_in = (len(system or "") + sum(len(m["content"]) for m in messages)) // 3
+            LEDGER.charge_estimate(cfg, est_in * t, max_tokens * t, note="timeout")
+            rep.extra["timeouts_charged"] = t
     return rep
