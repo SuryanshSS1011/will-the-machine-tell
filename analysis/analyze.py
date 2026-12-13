@@ -239,7 +239,7 @@ def contrasts(d, cfg):
     for c, g in base.groupby("condition"):
         for a, b in itertools.combinations(sorted(g.model.unique()), 2):
             ga, gb = g[g.model == a], g[g.model == b]
-            common = set(ga.depth) & set(gb.depth)      # compare only cells both models ran (Argon is depth 1 only)
+            common = set(ga.depth) & set(gb.depth)      # compare only cells both models ran (Carbon is depth 1 only)
             ga, gb = ga[ga.depth.isin(common)], gb[gb.depth.isin(common)]
             if not len(ga) or not len(gb):
                 continue

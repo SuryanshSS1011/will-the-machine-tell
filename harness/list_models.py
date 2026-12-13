@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import argparse
 import os
+
+from .core import load_env
+
+load_env()
 import sys
 
 import requests

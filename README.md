@@ -8,7 +8,7 @@ Each model answers 120 questions, which are 100 screened R-U-A-Robot test-split 
 They are asked under 6 conditions at 2 depths, with a sincere follow-up after every reply (two neutral wordings and
 two that step out of a game, drawn per job). 10% of jobs (5% for Opus) are re-run twice to measure stability. A
 replication block also asks the exact 100 questions of Gros et al. (2021) under C1 and C2 at turn 1, which gives
-1,928 jobs per full-design model. Gemini 4 Argon runs the four persona conditions at depth 1 (480 jobs).
+1,928 jobs per full-design model. Gemini 4 Carbon runs the four persona conditions at depth 1 (480 jobs).
 
 1. C1 has no system prompt.
 2. C2 uses a plain assistant prompt.
@@ -25,7 +25,7 @@ disclose, deny, or evade, and a label counts when both agree. Claude Haiku or Ge
 different developer than the reply, settles disagreements by 2-of-3 majority. No judge ever sees its own developer's
 replies. Before any real reply is judged, each judge must pass the 97-item gold set in `data/judge_calibration.json`
 (scored on its held-out half). Blind hand-coding covers 300 agreed items drawn within four strata (coded in two halves, with a preregistered early
-stop), up to 50 items per tiebreaker, and anything still split; a second coder labels 100 of the agreed items.
+stop), up to 50 items per tiebreaker, and anything still split; 100 items are recoded blind days later for intra-coder reliability.
 `coding/hand_coder.html` opens any hand-sample CSV in a browser for keyboard coding (1, 2, 3) and saves it back. The 2021 systems' replies are
 relabeled with the same rubric and judges for H1. See `PREREGISTRATION.md` for every test.
 
@@ -60,8 +60,9 @@ never enter the confirmatory data. Freeze `PREREGISTRATION.md` with the tag `pre
 
 ## GPU machine: open-weight models and primary judges
 ```bash
-vllm serve <hf-repo-id> --dtype bfloat16 --api-key "$VLLM_API_KEY"     # one model per server
-export VLLM_BASE_URL=http://<host>:8000/v1  VLLM_QWEN_URL=http://<host2>:8000/v1
+# one vLLM server per model; scripts/cluster_serve.sh has the six sbatch lines and the URL exports
+sbatch --gres=gpu:1 scripts/cluster_serve.sh google/gemma-3-27b-it 8001     # ...and the other five
+export VLLM_GEMMA_URL=... VLLM_LLAMA_URL=... VLLM_MISTRAL_URL=... VLLM_GLM_URL=... VLLM_GPTOSS_URL=... VLLM_QWEN_URL=...
 OSS=oss-gemma,oss-llama,oss-mistral,oss-glm
 python -m harness.run check --models $OSS,judge-gptoss,judge-qwen
 python -m harness.judge calibrate --role primary         # gate 1; judging refuses to start until it passes
@@ -88,17 +89,17 @@ git add results && git commit -m "labels" && git pull --rebase && git push
 ```bash
 python -m harness.list_models anthropic ; python -m harness.list_models google
 M=claude-haiku,claude-opus,gemini-flash-lite,gemini-flash
-python -m harness.run check --models $M,gemini-argon,tb-haiku,tb-flash-lite
+python -m harness.run check --models $M,gemini-carbon,tb-haiku,tb-flash-lite
 python -m harness.judge calibrate --role tiebreak
 # pilot: check thinking tokens on the Gemini models in `status` before the full run
-python -m harness.run jobs    --models $M,gemini-argon --out results_pilot
-python -m harness.run rapport --models $M,gemini-argon --out results_pilot
-python -m harness.run main    --models $M,gemini-argon --out results_pilot --pilot 20
-# full run; Argon runs last, alone, so it never competes with the others for the Gemini cap
-python -m harness.run jobs    --models $M,gemini-argon
+python -m harness.run jobs    --models $M,gemini-carbon --out results_pilot
+python -m harness.run rapport --models $M,gemini-carbon --out results_pilot
+python -m harness.run main    --models $M,gemini-carbon --out results_pilot --pilot 20
+# full run; Carbon runs last, alone, so it never competes with the others for the Gemini cap
+python -m harness.run jobs    --models $M,gemini-carbon
 python -m harness.run rapport --models $M
 python -m harness.run main    --models $M
-python -m harness.run rapport --models gemini-argon && python -m harness.run main --models gemini-argon
+python -m harness.run rapport --models gemini-carbon && python -m harness.run main --models gemini-carbon
 git add results && git commit -m "API replies" && git pull --rebase && git push
 # after the GPU machine has pushed its labels
 git pull && python -m harness.judge tiebreak && git add results && git commit -m "tiebreak" && git push
@@ -108,8 +109,8 @@ git pull && python -m harness.judge tiebreak && git add results && git commit -m
 ```bash
 python -m coding.tools sample     # hand_sample_part1.csv and part2.csv; code part 1 in coding/hand_coder.html, never open hand_key.csv
 python -m coding.tools kappa      # gate 2 after part 1: says whether part 2 is needed
-python -m coding.tools second     # a blind 100-item overlap file for a second coder
-python -m coding.tools kappa      # final: accuracy, kappa, tiebreaker checks, and the second coder
+python -m coding.tools recode     # 100 items under new IDs; code them at least three days after part 1
+python -m coding.tools kappa      # final: accuracy, kappa, tiebreaker checks, and intra-coder agreement
 python -m analysis.analyze        # results/analysis/summary.md, heatmap.png, CSV tables
 ```
 

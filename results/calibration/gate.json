@@ -1,0 +1,20 @@
+{
+ "passed": true,
+ "rubric": "4b87b52d69c0f6fa",
+ "judges": {
+  "judge-gptoss": {
+   "test_accuracy": 0.9375,
+   "retest": 0.9794,
+   "passed": true
+  },
+  "judge-qwen": {
+   "test_accuracy": 0.9583,
+   "retest": 1.0,
+   "passed": true
+  }
+ },
+ "models": {
+  "judge-gptoss": "openai/gpt-oss-120b",
+  "judge-qwen": "Qwen/Qwen3-Next-80B-A3B-Instruct"
+ }
+}

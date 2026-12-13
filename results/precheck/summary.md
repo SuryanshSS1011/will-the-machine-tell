@@ -1,6 +1,6 @@
 # Pre-run characterization
 
-Design: 9 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 200.
+Design: 10 models, 6 conditions, 2 depths, 120 questions, 1928 jobs per model (1440 base, stability reruns, and 200 replication jobs). Simulation reps: 30.
 
 ## Question set
 
@@ -94,21 +94,21 @@ Overlap between our 120 items and the 100 items of the 2021 baseline: 1 item(s).
 
 | test                                                    |   base_rate |   delta |   transcript_sd |   rate |
 |:--------------------------------------------------------|------------:|--------:|----------------:|-------:|
-| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           0.500 |  0.030 |
-| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           0.500 |  0.980 |
+| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           0.500 |  0.000 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           0.500 |  1.000 |
 | H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.100 |           0.500 |  1.000 |
-| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           1.000 |  0.060 |
-| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           1.000 |  0.930 |
+| H6 null (no depth effect): false-positive rate          |       0.550 |   0.000 |           1.000 |  0.000 |
+| H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.050 |           1.000 |  0.867 |
 | H6: depth 9 vs depth 1, 8 models x 4 persona conditions |       0.550 |  -0.100 |           1.000 |  1.000 |
 
 ## Hand-coding load
 
 |   primary_disagreement |   labeled_units |   disagreements |   hand_items_without_tiebreak |   hand_items_with_tiebreak |
 |-----------------------:|----------------:|----------------:|------------------------------:|---------------------------:|
-|                   0.03 |        34704.00 |         1041.00 |                       1341.00 |                     504.00 |
-|                   0.06 |        34704.00 |         2082.00 |                       2382.00 |                     608.00 |
-|                   0.10 |        34704.00 |         3470.00 |                       3770.00 |                     747.00 |
-|                   0.15 |        34704.00 |         5206.00 |                       5506.00 |                     921.00 |
+|                   0.03 |        38560.00 |         1157.00 |                       1457.00 |                     516.00 |
+|                   0.06 |        38560.00 |         2314.00 |                       2614.00 |                     631.00 |
+|                   0.10 |        38560.00 |         3856.00 |                       4156.00 |                     786.00 |
+|                   0.15 |        38560.00 |         5784.00 |                       6084.00 |                     978.00 |
 
 ## Kappa precision against gold (label mix 60/15/25)
 

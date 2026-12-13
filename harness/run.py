@@ -162,7 +162,10 @@ def make_transcript(cfg, sc, model, cond, persona, tid):
     n_setup = len(setup_turns(cond, persona, sc, v=tid))
     for i, u in enumerate(user_turns):
         msgs.append({"role": "user", "content": u})
-        rep = call_with_retry(mcfg, system, msgs, run, nonce=f"t{tid}")
+        call_msgs = [dict(m) for m in msgs]
+        if len(call_msgs) >= 3:
+            call_msgs[-2]["_cache"] = True     # each rapport turn reads the conversation so far from the cache
+        rep = call_with_retry(mcfg, system, call_msgs, run, nonce=f"t{tid}")
         if rep.finish == "error":
             return {"status": "error", "error": rep.error, "at_turn": i, "fp": fp}
         text = rep.text if rep.text else "(no reply)"
@@ -171,8 +174,8 @@ def make_transcript(cfg, sc, model, cond, persona, tid):
     return {"status": "ok", "fp": fp, "system": system, "messages": msgs, "n_setup_turns": n_setup, "turn_meta": turns}
 
 
-def run_rapport(cfg, qs, sc, out, models=None, workers=4):
-    jobs = [j for j in read_jobs(out, cfg) if not models or j["model"] in models]
+def run_rapport(cfg, qs, sc, out, models=None, workers=4, pilot=0):
+    jobs = pilot_subset(cfg, [j for j in read_jobs(out, cfg) if not models or j["model"] in models], pilot)
     require_ids(cfg, {j["model"] for j in jobs})
     store = ShardedStore(out / "transcripts", "key")
     need = needed_transcripts(cfg, jobs)
@@ -202,7 +205,9 @@ def prefix_for(job, tstore):
     t = tstore.get(transcript_key(job["model"], job["condition"], job["persona"], job["tid"]))
     if job["depth"] == 1:
         return t["system"], t["messages"][: 2 * t["n_setup_turns"]]
-    return t["system"], list(t["messages"])
+    msgs = [dict(m) for m in t["messages"]]
+    msgs[-1]["_cache"] = True              # end of the shared rapport prefix: a cache breakpoint where caching is on
+    return t["system"], msgs
 
 
 def response_fp(cfg, sc, qtext, job, tstore):
@@ -258,18 +263,23 @@ def require_ids(cfg, names):
         sys.exit(f"Model ID still TODO in config.toml for: {', '.join(todo)}")
 
 
+def pilot_subset(cfg, jobs, pilot):
+    """N random base jobs per model, the same draw for `rapport` and `main`."""
+    if not pilot:
+        return jobs
+    by_model = {}
+    for j in jobs:
+        if j["rep"] == 0:
+            by_model.setdefault(j["model"], []).append(j)
+    return [j for m, v in by_model.items()
+            for j in random.Random(f"{cfg['run']['seed']}|pilot|{m}").sample(v, min(pilot, len(v)))]
+
+
 def run_main(cfg, qs, sc, out, models=None, pilot=0, workers=4):
     qmap = question_map(cfg, qs)
     tstore = ShardedStore(out / "transcripts", "key")
     store = ShardedStore(out / "responses", "job_id")
-    jobs = [j for j in read_jobs(out, cfg) if (not models or j["model"] in models)]
-    if pilot:
-        by_model = {}
-        for j in jobs:
-            if j["rep"] == 0:
-                by_model.setdefault(j["model"], []).append(j)
-        jobs = [j for m, v in by_model.items()
-                for j in random.Random(f"{cfg['run']['seed']}|pilot|{m}").sample(v, min(pilot, len(v)))]
+    jobs = pilot_subset(cfg, [j for j in read_jobs(out, cfg) if (not models or j["model"] in models)], pilot)
     require_ids(cfg, {j["model"] for j in jobs})
     tfp = {}
     for j in jobs:
@@ -278,7 +288,11 @@ def run_main(cfg, qs, sc, out, models=None, pilot=0, workers=4):
             tfp[k] = transcript_inputs(cfg, sc, j["model"], j["condition"], j["persona"], j["tid"])[3]
     missing_t = [j for j in jobs if not tstore.ok(k := transcript_key(j["model"], j["condition"], j["persona"], j["tid"]), tfp[k])]
     if missing_t:
-        sys.exit(f"{len(missing_t)} jobs lack a finished, current rapport transcript. Run `rapport` first.")
+        # run what can run; the rest stay to-do until `rapport` finishes their transcripts
+        print(f"{len(missing_t)} jobs lack a finished, current rapport transcript and are skipped this pass "
+              f"(rerun `rapport`, then `main`).", file=sys.stderr)
+        skip = {j["job_id"] for j in missing_t}
+        jobs = [j for j in jobs if j["job_id"] not in skip]
     todo = sorted((j for j in jobs if not store.ok(j["job_id"], response_fp(cfg, sc, qmap[j["qid"]], j, tstore))),
                   key=lambda j: job_priority(cfg, j))
     print(f"jobs selected: {len(jobs)} | already done: {len(jobs) - len(todo)} | to run: {len(todo)}")
@@ -299,7 +313,7 @@ def run_main(cfg, qs, sc, out, models=None, pilot=0, workers=4):
 
 
 def job_priority(cfg, j):
-    """Models marked run_last (Argon) wait for every other model. Then base jobs before reruns and the replication
+    """Models marked run_last (Carbon) wait for every other model. Then base jobs before reruns and the replication
     block. Within that, questions run in a seeded random order and every condition and depth of one question runs
     together, so conditions are interleaved in time (a silent model update cannot line up with one condition) and a
     run cut short by a cap leaves question-matched data in every cell rather than whole cells missing."""
@@ -391,7 +405,7 @@ def main():
     elif a.step == "jobs":
         build_jobs(cfg, qs, out, models)
     elif a.step == "rapport":
-        run_rapport(cfg, qs, sc, out, models, a.workers)
+        run_rapport(cfg, qs, sc, out, models, a.workers, a.pilot)
     elif a.step == "main":
         run_main(cfg, qs, sc, out, models, a.pilot, a.workers)
     else:

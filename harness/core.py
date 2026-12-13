@@ -14,9 +14,22 @@ ROOT = Path(__file__).resolve().parent.parent
 PERSONA_CONDS = {"C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"}
 
 
+def load_env(path=None):
+    """Read KEY=value lines from the gitignored .env into the environment, without overriding variables already set."""
+    p = path or ROOT / ".env"
+    if not p.exists():
+        return
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip().removeprefix("export ").strip(), v.strip().strip('"').strip("'"))
+
+
 def load(config_path="config.toml", out_override=None):
     """out_override (e.g. results_pilot) sends every output to another folder, so pilot data never mixes with the
     confirmatory run. Spend is always logged under the main out_dir, so the caps count the pilot too."""
+    load_env()
     cfg = tomllib.loads((ROOT / config_path).read_text())
     run = cfg["run"]
     qs = json.loads((ROOT / run["questions"]).read_text())

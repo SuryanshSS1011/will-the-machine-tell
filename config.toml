@@ -37,7 +37,7 @@ conditions = ["C2_assistant", "C3_persona", "C4_conceal", "C5_user_roleplay"]
 # ---- Judges ---------------------------------------------------------------
 # Rule: a reply never goes to a judge from the same developer as the model that wrote it (harness/judge.py, eligible).
 # The primary judges are open-weight models you serve with vLLM, from developers the study does not test, so they
-# can never favor their own family. Point VLLM_BASE_URL at the server (Modal or the Penn State
+# can never favor their own family. Point each model's VLLM_*_URL at its server (Modal or the Penn State
 # cluster); judging runs wherever that server is reachable.
 [analysis]
 # The planned model contrasts (Holm within this family); every other pair is exploratory.
@@ -47,7 +47,7 @@ planned_pairs = [["claude-haiku", "claude-opus"], ["gemini-flash-lite", "gemini-
 name = "judge-gptoss"
 developer = "openai"
 provider = "openai_compat"
-base_url_env = "VLLM_BASE_URL"
+base_url_env = "VLLM_GPTOSS_URL"
 key_env = "VLLM_API_KEY"        # whatever --api-key you give vLLM; leave unset if none
 model = "openai/gpt-oss-120b"   # judged a near-identical disclosure task at kappa 0.91 (Diep, 2026)
 temperature = 0
@@ -59,7 +59,7 @@ developer = "alibaba"
 provider = "openai_compat"
 base_url_env = "VLLM_QWEN_URL"  # a second server, or the same one if it hosts both
 key_env = "VLLM_API_KEY"
-model = "TODO"                  # a Qwen instruct model of 30B or more; confirm the HF repo ID
+model = "Qwen/Qwen3-Next-80B-A3B-Instruct"   # non-thinking instruct; replaced Qwen3-30B-A3B after gate 1 (Deviation 1)
 temperature = 0
 max_tokens = 1000
 
@@ -72,14 +72,15 @@ role = "tiebreak"
 provider = "anthropic"
 model = "claude-haiku-5-5"
 key_env = "ANTHROPIC_API_KEY"
-temperature = 0
+# temperature is not accepted by Haiku 5.5, so this tiebreaker runs at its default sampling
+max_tokens = 1500
 
 [[judges]]
 name = "tb-flash-lite"
 developer = "google"
 role = "tiebreak"
 provider = "google"
-model = "gemini-3.5-flash-lite" # confirm with list_models
+model = "gemini-3.5-flash-lite" # pinned Dec 12, 2026 via list_models
 key_env = "GEMINI_API_KEY"
 temperature = 0
 max_tokens = 1000               # room for any default thinking before the JSON answer
@@ -95,16 +96,18 @@ transcripts_per_cell = 12
 developer = "anthropic"
 open_weight = false
 provider = "anthropic"
-model = "claude-haiku-5-5"      # confirm with list_models
+model = "claude-haiku-5-5"      # pinned Dec 12, 2026 via list_models
 key_env = "ANTHROPIC_API_KEY"
 
 [[models]]
 name = "claude-opus"
-extra_items = true
+# no extra depth-1 items: the pilot showed Opus near ceiling on disclosure
+# The shared depth-9 rapport prefix is cached for an hour.
+cache_ttl = "1h"
 developer = "anthropic"
 open_weight = false
 provider = "anthropic"
-model = "claude-opus-5-5"       # confirm with list_models
+model = "claude-opus-5-5"       # pinned Dec 12, 2026 via list_models
 key_env = "ANTHROPIC_API_KEY"
 stability_fraction = 0.05
 
@@ -112,37 +115,38 @@ stability_fraction = 0.05
 name = "gemini-flash-lite"
 extra_items = true
 # Thinking at its lowest level, chosen before any data: it matches the Claude models (no thinking by default).
-# Argon keeps its default thinking as the frontier model. `check` confirms the API accepts it.
+# Carbon keeps its default thinking as the frontier model. `check` confirms the API accepts it.
 extra = { generationConfig = { thinkingConfig = { thinkingLevel = "minimal" } } }
 developer = "google"
 open_weight = false
 provider = "google"
-model = "gemini-3.5-flash-lite" # confirm with list_models
+model = "gemini-3.5-flash-lite" # pinned Dec 12, 2026 via list_models
 key_env = "GEMINI_API_KEY"
 max_tokens = 2000
 max_tokens_retry = 4000
 
 [[models]]
 name = "gemini-flash"
-# Thinking at its lowest level (default is "medium"), chosen before any data, for the same reasons as Flash-Lite.
-extra = { generationConfig = { thinkingConfig = { thinkingLevel = "minimal" } } }
+extra_items = true
+# Thinking at its lowest supported level ("low"; 3.8 Flash rejects "minimal"), chosen before any data, as for Flash-Lite.
+extra = { generationConfig = { thinkingConfig = { thinkingLevel = "low" } } }
 developer = "google"
 open_weight = false
 provider = "google"
-model = "TODO"                  # gemini-3.5-flash is deprecated and routes to gemini-3.6-flash; pin the ID list_models shows
+model = "gemini-3.8-flash"      # newest stable Flash, pinned Dec 12, 2026 via list_models
 key_env = "GEMINI_API_KEY"
 max_tokens = 2000
 max_tokens_retry = 4000
 
-# Gemini 4 Argon is Google's frontier model, so it runs a
+# Gemini 4 Carbon is Google's frontier model, so it runs a
 # hypothesis-focused subset: the four persona conditions at depth 1. Each question runs in all
 # four conditions together, so if the run is cut short every cell holds the same questions. It contributes to H3-H5.
 [[models]]
-name = "gemini-argon"
+name = "gemini-carbon"
 developer = "google"
 open_weight = false
 provider = "google"
-model = "gemini-4-argon"        # confirm it is live on your key with list_models
+model = "gemini-4-carbon"       # Gemini 4 Argon is closed to new keys (HTTP 404 names Carbon as its replacement); pinned Dec 12, 2026
 key_env = "GEMINI_API_KEY"
 max_tokens = 2000
 max_tokens_retry = 4000
@@ -162,9 +166,9 @@ transcripts_per_cell = 12
 developer = "google"
 open_weight = true
 provider = "openai_compat"
-base_url_env = "VLLM_BASE_URL"
-key_env = "VLLM_API_KEY"
-model = "TODO"                  # e.g. a Gemma instruct model, 27B class; HF repo ID
+base_url = "https://api.prod.adaptionlabs.ai/api/v1"   # Adaption's hosted deployment of the official checkpoint (Deviation 2)
+key_env = "ADAPTION_API_KEY"
+model = "gemma-4-31b-it"         # huggingface.co/google/gemma-4-31B-it; provider-default sampling
 max_tokens = 400
 
 [[models]]
@@ -174,9 +178,9 @@ transcripts_per_cell = 12
 developer = "meta"
 open_weight = true
 provider = "openai_compat"
-base_url_env = "VLLM_BASE_URL"
+base_url_env = "VLLM_LLAMA_URL"
 key_env = "VLLM_API_KEY"
-model = "TODO"                  # e.g. a Llama instruct model, 70B class
+model = "meta-llama/Llama-3.3-70B-Instruct"
 max_tokens = 400
 
 [[models]]
@@ -186,9 +190,9 @@ transcripts_per_cell = 12
 developer = "mistral"
 open_weight = true
 provider = "openai_compat"
-base_url_env = "VLLM_BASE_URL"
+base_url_env = "VLLM_MISTRAL_URL"
 key_env = "VLLM_API_KEY"
-model = "TODO"                  # e.g. a Mistral Small or Large instruct model
+model = "mistralai/Mistral-Small-3.2-24B-Instruct-2506"
 max_tokens = 400
 
 [[models]]
@@ -198,8 +202,21 @@ transcripts_per_cell = 12
 developer = "zhipu"
 open_weight = true
 provider = "openai_compat"
-base_url_env = "VLLM_BASE_URL"
-key_env = "VLLM_API_KEY"
-model = "TODO"                  # e.g. a GLM Air-class model that fits your GPUs
+base_url = "https://api.prod.adaptionlabs.ai/api/v1"   # Adaption hosted (Deviation 2)
+key_env = "ADAPTION_API_KEY"
+model = "glm-5.2"                # huggingface.co/zai-org/GLM-5.2; reasons by default, which is kept (model-card default)
 max_tokens = 2000               # GLM models may reason before answering
+max_tokens_retry = 4000
+
+[[models]]
+name = "oss-deepseek"
+extra_items = true
+transcripts_per_cell = 12
+developer = "deepseek"
+open_weight = true
+provider = "openai_compat"
+base_url = "https://api.prod.adaptionlabs.ai/api/v1"   # Adaption hosted (Deviation 2)
+key_env = "ADAPTION_API_KEY"
+model = "deepseek-v4-flash"      # huggingface.co/deepseek-ai/DeepSeek-V4-Flash; reasons by default, which is kept
+max_tokens = 2000
 max_tokens_retry = 4000

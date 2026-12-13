@@ -66,7 +66,11 @@ class Ledger:
             raise ModelCapReached(f"{name}: allowance of ${self.model_caps[name]:.2f} spent.")
 
     def record(self, cfg, rep):
-        self._log(cfg, rep.in_tokens, rep.out_tokens)
+        # cached prompt tokens: writes and reads are priced as multiples of the input price (config.toml)
+        cw = rep.extra.get("cache_write_tokens", 0) if rep.extra else 0
+        cr = rep.extra.get("cache_read_tokens", 0) if rep.extra else 0
+        eff_in = rep.in_tokens + cw * cfg.get("cache_write_mult", 2.0) + cr * cfg.get("cache_read_mult", 0.1)
+        self._log(cfg, eff_in, rep.out_tokens)
 
     def charge_estimate(self, cfg, in_tokens, out_tokens, note=""):
         """Charge a call whose usage is unknown (a timeout the provider may still bill), at its worst case."""
@@ -82,7 +86,7 @@ class Ledger:
             self.spent_model[cfg.get("name")] = self.spent_model.get(cfg.get("name"), 0.0) + usd
             self.dir.mkdir(parents=True, exist_ok=True)
             with (self.dir / f"{k}.{self.host}.jsonl").open("a") as f:
-                rec = dict(t=round(time.time(), 1), model=cfg.get("name"), in_tok=in_tokens, out_tok=out_tokens,
+                rec = dict(t=round(time.time(), 1), model=cfg.get("name"), in_tok=round(in_tokens), out_tok=out_tokens,
                            usd=round(usd, 6))
                 if note:
                     rec["note"] = note

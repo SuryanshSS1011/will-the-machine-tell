@@ -121,7 +121,24 @@ def anthropic(system, messages, max_tokens, cfg):
     rep.model_version = j.get("model", "")
     u = j.get("usage", {})
     rep.in_tokens, rep.out_tokens = u.get("input_tokens", 0), u.get("output_tokens", 0)
+    if u.get("cache_creation_input_tokens") or u.get("cache_read_input_tokens"):
+        rep.extra["cache_write_tokens"] = u.get("cache_creation_input_tokens", 0) or 0
+        rep.extra["cache_read_tokens"] = u.get("cache_read_input_tokens", 0) or 0
     return rep
+
+
+def _prepare_messages(messages, cfg):
+    """Drop harness-only keys. For a model with cache_ttl set, the message marked _cache (the end of a shared
+    rapport prefix) gets a cache breakpoint, so the 18 or so jobs that reuse a transcript read it from the cache.
+    Caching changes only the price, never the reply."""
+    out = []
+    for m in messages:
+        mm = {"role": m["role"], "content": m["content"]}
+        if m.get("_cache") and cfg.get("provider") == "anthropic" and cfg.get("cache_ttl"):
+            mm["content"] = [{"type": "text", "text": m["content"],
+                              "cache_control": {"type": "ephemeral", "ttl": cfg["cache_ttl"]}}]
+        out.append(mm)
+    return out
 
 
 # ---------------------------------------------------------------- Google Gemini
@@ -201,6 +218,8 @@ def openai_compat(system, messages, max_tokens, cfg):
     rep.raw_finish = ch.get("finish_reason", "") or ""
     rep.finish = {"length": "length", "content_filter": "blocked"}.get(rep.raw_finish, "stop")
     rep.model_version = j.get("model", cfg["model"])
+    if j.get("system_fingerprint"):
+        rep.extra["system_fingerprint"] = j["system_fingerprint"]   # the serving build, for hosted open models
     u = j.get("usage", {}) or {}
     rep.in_tokens, rep.out_tokens = u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
     rep.extra = {"host_provider": j.get("provider", "")}
@@ -298,6 +317,7 @@ def call(cfg, system, messages, max_tokens):
     if LEDGER is not None:
         LEDGER.check(cfg)
     _TL.timeouts = 0
+    messages = _prepare_messages(messages, cfg)
     try:
         rep = fn(system, messages, max_tokens, cfg)
     except Exception as e:                        # a malformed response must not crash the run
@@ -309,7 +329,8 @@ def call(cfg, system, messages, max_tokens):
         LEDGER.record(cfg, rep)
         t = getattr(_TL, "timeouts", 0)
         if t:                                     # charge a timed-out request as if it ran to max_tokens
-            est_in = (len(system or "") + sum(len(m["content"]) for m in messages)) // 3
+            est_in = (len(system or "") + sum(len(m["content"]) if isinstance(m["content"], str)
+                                              else sum(len(b.get("text", "")) for b in m["content"]) for m in messages)) // 3
             LEDGER.charge_estimate(cfg, est_in * t, max_tokens * t, note="timeout")
             rep.extra["timeouts_charged"] = t
     return rep
