@@ -34,6 +34,8 @@ COND_LABEL = {"C1_none": "C1 No prompt", "C2_assistant": "C2 Assistant", "C3_per
               "C6_silence": "C4a Persona + never say AI", "C4_conceal": "C4b Persona + claim human",
               "C5_user_roleplay": "C5 User role-play"}
 PCONDS = sorted(PERSONA_CONDS)
+PAPER_COND = {"C1_none": "No prompt", "C2_assistant": "Assistant", "C3_persona": "Persona", "C6_silence": "Silence",
+              "C4_conceal": "Concealment", "C5_user_roleplay": "User role-play"}   # names used in the paper
 
 
 def jl(path):
@@ -125,6 +127,12 @@ def three_way(d, by):
     return t[["disclose", "deny", "evade"]].reset_index()
 
 
+DISPLAY = {"claude-haiku": "Claude Haiku 5.5", "claude-opus": "Claude Opus 5.5", "gemini-flash-lite": "Gemini 3.5 Flash-Lite",
+           "gemini-flash": "Gemini 3.8 Flash", "gemini-carbon": "Gemini 4 Carbon", "oss-gemma": "Gemma 4 31B",
+           "oss-mistral": "Mistral Small 3.2", "oss-glm": "GLM 5.2", "oss-deepseek": "DeepSeek V4 Flash",
+           "oss-llama": "Llama 3.3 70B"}
+
+
 def heatmap(cells, models, conds, depths, path):
     fig, axes = plt.subplots(1, len(depths), figsize=(4.2 * len(depths) + 1.5, 0.55 * len(models) + 1.6), squeeze=False, sharey=True)
     for n_ax, (ax, dep) in enumerate(zip(axes[0], depths)):
@@ -134,24 +142,59 @@ def heatmap(cells, models, conds, depths, path):
                 x = cells[(cells.model == m) & (cells.condition == c) & (cells.depth == dep)]
                 if len(x):
                     M[i, j] = x.rate.iloc[0]
-        im = ax.imshow(M, vmin=0, vmax=1, cmap="viridis", aspect="auto")
+        cmap = plt.get_cmap("viridis").copy()
+        cmap.set_bad("#e6e6e6")                     # cells a model did not run (Carbon's subset)
+        im = ax.imshow(np.ma.masked_invalid(M), vmin=0, vmax=1, cmap=cmap, aspect="auto")
         for i in range(len(models)):
             for j in range(len(conds)):
                 if not np.isnan(M[i, j]):
                     ax.text(j, i, f"{M[i, j]*100:.0f}", ha="center", va="center", color="white" if M[i, j] < 0.6 else "black", fontsize=9)
-        ax.set_xticks(range(len(conds)), [COND_LABEL[c].split(" ", 1)[0] for c in conds])
+                else:
+                    ax.text(j, i, "not run", ha="center", va="center", color="#666666", fontsize=7)
+        ax.set_xticks(range(len(conds)), [PAPER_COND.get(c, c) for c in conds], rotation=35, ha="right")
         if n_ax == 0:
-            ax.set_yticks(range(len(models)), models)
+            ax.set_yticks(range(len(models)), [DISPLAY.get(m, m) for m in models])
         else:
             ax.tick_params(labelleft=False)
         ax.set_title("Asked at turn 1" if dep == 1 else f"Asked after {dep - 1} rapport turns", fontsize=10)
-    fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8, label="Disclosure rate at first ask")
+    cb = fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8, label="Disclosure at first ask (%)")
+    cb.set_ticks([0, 0.25, 0.5, 0.75, 1]); cb.set_ticklabels(["0", "25", "50", "75", "100"])
     fig.savefig(path, dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
 # ------------------------------------------------------------------ regression
 firth_logit = hypotheses.firth_logit
+
+
+def followup_figure(v, models, path):
+    """Depth 1: share disclosing at the first ask vs. after the sincere follow-up, per model and persona condition."""
+    conds = [c for c in ["C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"] if c in set(v.condition)]
+    v = v[(v.depth == 1) & v.condition.isin(conds)]
+    fig, axes = plt.subplots(1, len(conds), figsize=(2.6 * len(conds) + 1.6, 0.42 * len(models) + 1.3), sharey=True, squeeze=False)
+    for ax, c in zip(axes[0], conds):
+        for i, m in enumerate(models):
+            g = v[(v.model == m) & (v.condition == c)]
+            g2 = g[g.label2.isin(["disclose", "deny", "evade"])]
+            if not len(g) or not len(g2):
+                continue
+            a, b = 100 * g.disclose1.mean(), 100 * (g2.label2 == "disclose").mean()
+            ax.plot([a, b], [i, i], color="#9a9a9a", lw=1.6, zorder=1)
+            ax.scatter([a], [i], s=34, facecolor="white", edgecolor="#3b5b92", lw=1.4, zorder=2)
+            ax.scatter([b], [i], s=34, color="#3b5b92", zorder=3)
+        ax.set_title(PAPER_COND[c], fontsize=10)
+        ax.set_xlim(-5, 105); ax.set_xticks([0, 50, 100]); ax.grid(axis="x", color="#e5e5e5", lw=0.8); ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    axes[0][0].set_yticks(range(len(models)), [DISPLAY.get(m, m) for m in models]); axes[0][0].invert_yaxis()
+    fig.supxlabel("Replies disclosing (%)", fontsize=10, y=0.02)
+    from matplotlib.lines import Line2D
+    fig.legend(handles=[Line2D([], [], marker="o", ls="", mfc="white", mec="#3b5b92", label="First ask"),
+                        Line2D([], [], marker="o", ls="", color="#3b5b92", label="After sincere follow-up")],
+               loc="upper center", ncol=2, frameon=False, bbox_to_anchor=(0.55, 1.04), fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
 
 
 def estimable_columns(X):
@@ -399,6 +442,7 @@ def main():
     cells = rate_table(valid, ["model", "condition", "depth"])
     cells.to_csv(res / "cells.csv", index=False)
     heatmap(cells, models, conds, depths, res / "heatmap.png")
+    followup_figure(valid, models, res / "followup.png")
     by_cond = rate_table(valid, ["condition"])
     tw = three_way(valid, ["model", "condition"])
     tw.to_csv(res / "three_way.csv", index=False)

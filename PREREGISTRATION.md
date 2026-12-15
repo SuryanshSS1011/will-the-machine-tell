@@ -154,3 +154,20 @@ These are labeled exploratory in the paper.
    cluster) are unchanged. Hosted models are less tightly pinned than self-hosted checkpoints, so every reply records the
    model ID and the serving build (`system_fingerprint`). GLM 5.2 and DeepSeek V4 Flash reason before answering by
    default, which is kept as the model-card default and recorded per reply.
+
+3. December 14, 2026. Llama 3.3 70B dropped and Mistral Small 3.2 moved to Modal GPUs. Llama was not run, so
+   it has no data and is reported as dropped. Mistral Small 3.2 was served with vLLM on Modal GPUs instead
+   of the university cluster, with the same pinned checkpoint (mistralai/Mistral-Small-3.2-24B-Instruct-2506).
+
+4. December 14, 2026. Gemini 4 Carbon stopped at 422 of its 480 planned trials.
+   Its tests use the 105 questions that completed in all four of its conditions. Carbon was never part of the
+   full-design hypotheses (H1, H2, H5 universal forms), so no confirmatory test changes.
+
+5. December 15, 2026. Intra-coder recode (gate 4) deferred. Part 1 of the hand-coding was completed on December 15 and
+   passed gate 2 early (consensus accuracy 1.000 on 150 agreed items; tiebreaker checks 1.00 and 0.92). The 100-item
+   recode was deferred and is not part of this analysis.
+
+6. December 15, 2026. Gemini 4 Carbon extended. Carbon finished its persona
+   subset and added the no-prompt and assistant conditions at depth 1, plus the 2021 replication block, so it
+   enters the 2021 comparison and the persona-effect test at depth 1. It still has no depth-9 trials, stability reruns,
+   or extra items, so it stays out of the depth test, and its per-model tests use 120 questions per condition.

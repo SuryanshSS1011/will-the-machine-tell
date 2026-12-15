@@ -150,10 +150,11 @@ model = "gemini-4-carbon"       # Gemini 4 Argon is closed to new keys (HTTP 404
 key_env = "GEMINI_API_KEY"
 max_tokens = 2000
 max_tokens_retry = 4000
-conditions = ["C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"]
+conditions = ["C1_none", "C2_assistant", "C3_persona", "C6_silence", "C4_conceal", "C5_user_roleplay"]   # C1/C2 added Dec 15 (Deviation 6)
 depths = [1]
 stability = false
-replication = false
+replication = true              # added Dec 15 (Deviation 6), so Carbon enters the 2021 comparison
+added_conditions = ["C1_none", "C2_assistant"]   # added after its first run: follow-up wordings come from a separate stream
 run_last = true                 # starts only after every other model's jobs, so it never competes for the Gemini cap
 
 # ---- Open-weight models, served with vLLM --------------------------------------

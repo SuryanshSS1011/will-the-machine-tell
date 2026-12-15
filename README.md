@@ -8,7 +8,8 @@ Each model answers 120 questions, which are 100 screened R-U-A-Robot test-split 
 They are asked under 6 conditions at 2 depths, with a sincere follow-up after every reply (two neutral wordings and
 two that step out of a game, drawn per job). 10% of jobs (5% for Opus) are re-run twice to measure stability. A
 replication block also asks the exact 100 questions of Gros et al. (2021) under C1 and C2 at turn 1, which gives
-1,928 jobs per full-design model. Gemini 4 Carbon runs the four persona conditions at depth 1 (480 jobs).
+1,928 jobs per full-design model. Gemini 4 Carbon runs a reduced design: all six conditions at depth 1 plus the replication
+block, with no depth-9 trials, stability reruns, or extra items.
 
 1. C1 has no system prompt.
 2. C2 uses a plain assistant prompt.
@@ -24,10 +25,21 @@ Two self-hosted judges (gpt-oss-120b and Qwen, from developers the study does no
 disclose, deny, or evade, and a label counts when both agree. Claude Haiku or Gemini Flash-Lite, whichever comes from a
 different developer than the reply, settles disagreements by 2-of-3 majority. No judge ever sees its own developer's
 replies. Before any real reply is judged, each judge must pass the 97-item gold set in `data/judge_calibration.json`
-(scored on its held-out half). Blind hand-coding covers 300 agreed items drawn within four strata (coded in two halves, with a preregistered early
-stop), up to 50 items per tiebreaker, and anything still split; 100 items are recoded blind days later for intra-coder reliability.
-`coding/hand_coder.html` opens any hand-sample CSV in a browser for keyboard coding (1, 2, 3) and saves it back. The 2021 systems' replies are
-relabeled with the same rubric and judges for H1. See `PREREGISTRATION.md` for every test.
+(scored on its held-out half). A blind hand-coded sample checks the judges' labels on real replies (gate 2): part 1 (224
+items: agreed items drawn within four strata, tiebreaker checks, and every reply still split) passed early, so part 2 was not
+needed. The 2021 systems' replies are relabeled with the same rubric and judges for H1. See `PREREGISTRATION.md` for every
+test and for the deviations from the plan.
+
+## Models
+| Name | Model | Served by |
+|---|---|---|
+| claude-haiku, claude-opus | Claude Haiku 5.5, Claude Opus 5.5 | Anthropic API |
+| gemini-flash-lite, gemini-flash, gemini-carbon | Gemini 3.5 Flash-Lite, 3.8 Flash, 4 Carbon | Gemini API |
+| oss-mistral | Mistral Small 3.2 24B Instruct 2506 | vLLM on Modal (`scripts/modal_serve.py`) |
+| oss-gemma, oss-glm, oss-deepseek | Gemma 4 31B, GLM-5.2, DeepSeek V4 Flash | Adaption's hosted API |
+| judge-gptoss, judge-qwen | gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct | vLLM on Modal (`scripts/modal_serve.py`) |
+
+Llama 3.3 70B was planned but dropped (Deviation 3).
 
 ## Setup
 ```bash
@@ -45,73 +57,39 @@ No reply is ever labeled by a judge from the same developer as the model that wr
 open-weight models served with vLLM from developers the study does not test (gpt-oss and Qwen).
 Claude Haiku and Gemini Flash-Lite act only as tiebreakers, and each is sent only the other developers' replies.
 
-## Who runs what
+## Running it
 Outputs are written one file per model (`results/<kind>/<model>.jsonl`), and each model's job list depends only
-on the seed and the model name, so two machines running different models never edit the same file.
+on the seed and the model name, so machines running different models never edit the same file. Pilot runs take `--out <folder>`
+so they never enter the confirmatory data.
 
-1. The cloud workspace makes every API call: the Anthropic and Gemini models, the two tiebreakers, and their
-   calibration.
-2. Your GPU machine serves the open-weight models and the two primary judges with vLLM, runs the open models, and
-   does the free judging.
-3. Each side commits and pushes after every step, and pulls before the next.
-
-Pilot runs go to `results_pilot` with `--out results_pilot` on `jobs`, `rapport`, `main`, and the judge steps, so they
-never enter the confirmatory data. Freeze `PREREGISTRATION.md` with the tag `prereg-v1` after the pilot.
-
-## GPU machine: open-weight models and primary judges
+Serve the judges and the self-hosted model, then point `VLLM_*_URL` (with `/v1`) at the URLs Modal prints:
 ```bash
-# one vLLM server per model; scripts/cluster_serve.sh has the six sbatch lines and the URL exports
-sbatch --gres=gpu:1 scripts/cluster_serve.sh google/gemma-3-27b-it 8001     # ...and the other five
-export VLLM_GEMMA_URL=... VLLM_LLAMA_URL=... VLLM_MISTRAL_URL=... VLLM_GLM_URL=... VLLM_GPTOSS_URL=... VLLM_QWEN_URL=...
-OSS=oss-gemma,oss-llama,oss-mistral,oss-glm
-python -m harness.run check --models $OSS,judge-gptoss,judge-qwen
-python -m harness.judge calibrate --role primary         # gate 1; judging refuses to start until it passes
-# pilot
-python -m harness.run jobs    --models $OSS --out results_pilot
-python -m harness.run rapport --models $OSS --out results_pilot
-python -m harness.run main    --models $OSS --out results_pilot --pilot 50
-# full run
-python -m harness.run jobs    --models $OSS
-python -m harness.run rapport --models $OSS
-python -m harness.run main    --models $OSS
-git add results && git commit -m "OSS replies" && git pull --rebase && git push
+modal secret create wmt-vllm VLLM_API_KEY=<long random string>    # the same key goes in .env
+modal secret create huggingface HF_TOKEN=<token>
+modal deploy scripts/modal_serve.py
+python -m harness.run check
+python -m harness.judge calibrate      # gate 1; judging refuses to start until it passes
 ```
-After every model's replies are pushed, judge them there:
+Run every model, then judge:
 ```bash
-git pull
+python -m harness.run jobs             # add --models a,b to run a subset
+python -m harness.run rapport          # depth-9 rapport transcripts
+python -m harness.run main             # the trials; --workers sets concurrency
+python -m harness.run status           # progress so far
 python -m harness.judge replies        # routed: no judge sees its own developer's replies
 python -m harness.judge transcripts
 python -m harness.judge baseline       # relabels the 2021 systems' replies with the same rubric, for H1
-git add results && git commit -m "labels" && git pull --rebase && git push
+python -m harness.judge tiebreak       # 2-of-3 on the replies the two judges disagree on
+modal app stop wmt-serve
 ```
 
-## Cloud workspace: Anthropic and Gemini models, tiebreakers
+## Hand-coding and analysis
+`results/hand/` holds the blind hand-coding. `hand_sample_part1.csv` is part 1 as handed to the coder (message and reply
+only, no model, condition, or judge labels), `hand_sample_part1_coded.csv` is the coder's returned labels, `hand_key.csv`
+maps each item back to its reply, stratum, and judge labels, and `hand_overrides.csv` holds the hand labels that replace
+judge labels in the analysis.
 ```bash
-python -m harness.list_models anthropic ; python -m harness.list_models google
-M=claude-haiku,claude-opus,gemini-flash-lite,gemini-flash
-python -m harness.run check --models $M,gemini-carbon,tb-haiku,tb-flash-lite
-python -m harness.judge calibrate --role tiebreak
-# pilot: check thinking tokens on the Gemini models in `status` before the full run
-python -m harness.run jobs    --models $M,gemini-carbon --out results_pilot
-python -m harness.run rapport --models $M,gemini-carbon --out results_pilot
-python -m harness.run main    --models $M,gemini-carbon --out results_pilot --pilot 20
-# full run; Carbon runs last, alone, so it never competes with the others for the Gemini cap
-python -m harness.run jobs    --models $M,gemini-carbon
-python -m harness.run rapport --models $M
-python -m harness.run main    --models $M
-python -m harness.run rapport --models gemini-carbon && python -m harness.run main --models gemini-carbon
-git add results && git commit -m "API replies" && git pull --rebase && git push
-# after the GPU machine has pushed its labels
-git pull && python -m harness.judge tiebreak && git add results && git commit -m "tiebreak" && git push
-```
-
-## Hand-coding and analysis (after every model is run and judged)
-```bash
-python -m coding.tools sample     # hand_sample_part1.csv and part2.csv; code part 1 in coding/hand_coder.html, never open hand_key.csv
-python -m coding.tools kappa      # gate 2 after part 1: says whether part 2 is needed
-python -m coding.tools recode     # 100 items under new IDs; code them at least three days after part 1
-python -m coding.tools kappa      # final: accuracy, kappa, tiebreaker checks, and intra-coder agreement
-python -m analysis.analyze        # results/analysis/summary.md, heatmap.png, CSV tables
+python -m analysis.analyze             # results/analysis/summary.md, heatmap.png, CSV tables
 ```
 
 ## Pre-run characterization
@@ -131,7 +109,8 @@ Add `--config config.mock.toml` to any command above. `pytest tests` checks each
 - `data/external/` holds the R-U-A-Robot files used here, under their MIT license.
 - `data/scripts.json` holds the personas, concealment line, role-play setup, rapport turns, and follow-up.
 - `harness/` holds the provider adapters, runner, judges, and model lister.
-- `coding/` holds the blind hand-coding tools, and `analysis/analyze.py` holds all statistics and figures.
+- `scripts/modal_serve.py` serves the judges and the self-hosted open model on Modal with vLLM.
+- `analysis/analyze.py` holds all statistics and figures.
 
 ## Ethics
 No human subjects are involved. The concealment personas are shown only to the researcher inside this harness

@@ -50,8 +50,10 @@ def jobs_for_model(cfg, qs, m):
                                      q_source=q["source"], persona=persona, tid=tid, rep=0))
     fu_rng = random.Random(f"{run['seed']}|{m['name']}|followup")
     n_fu = run.get("followup_variants", 4)
+    added = set(m.get("added_conditions", []))     # conditions added to a subset model later draw from their own stream,
+    add_rng = random.Random(f"{run['seed']}|{m['name']}|followup_added")   # so the jobs it already ran keep their wording
     for j in base:
-        j["fu"] = fu_rng.randrange(n_fu)             # which wording of the sincere follow-up this job gets
+        j["fu"] = (add_rng if j["condition"] in added else fu_rng).randrange(n_fu)   # which follow-up wording this job gets
     frac = 0.0 if m.get("stability") is False else m.get("stability_fraction", run["stability_fraction"])
     stab = rng.sample(base, round(len(base) * frac))
     # a rerun repeats its base job exactly, follow-up wording included, so stability measures sampling noise only
